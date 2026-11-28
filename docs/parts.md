@@ -20,10 +20,10 @@ One assembled Rev C doorbell in its enclosure. Prices are in Canadian dollars an
 | PCB standoffs | 4 | $2.56 | 10 | $1.02 |
 | M2.5 spacers | 4 | $2.27 | 100 | $0.09 |
 | Hook-and-loop battery fastening, hard/soft pair | 1 pair | $1.82 | 1 pair | $1.82 |
-| **Known allocated subtotal** | | | | **$98.82** |
+| **Known totals** | | **$290.67** | | **$98.82** |
 
-The thermistor and PIR are installed. PIR event wake is currently disabled in firmware and can be enabled with a firmware update. The subtotal uses unrounded unit allocations, so it can differ by a cent from adding the displayed rows.
+The thermistor and PIR are installed. PIR event wake is currently disabled in firmware and can be enabled with a firmware update. The purchase total is what was paid for every listed quantity, including the spare parts. The per-unit subtotal uses unrounded allocations, so it can differ by a cent from adding the displayed rows.
 
-Less than 5 cm of the 1 m silicone microphone sound pipe was used. At $3.83 per metre, its share is under $0.20 and is excluded from the subtotal because the exact length was not recorded.
+Less than 5 cm of the 1 m silicone microphone sound pipe was used. At $3.83 per metre, its share is under $0.20 and is excluded from the per-unit subtotal because the exact length was not recorded. The $3.83 metre is also left out of the purchase total, which covers only the table rows.
 
 Small assembly consumables and wiring, including screws, washers, connectors, adhesive, and speaker gasket material, are not priced here. The Raspberry Pi gateway, its power supply, and storage are also outside this **main enclosure** cost.
