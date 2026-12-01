@@ -87,11 +87,13 @@ Bench sequence after that flash, all with the enclosure closed:
    the `installed` report, and a normal press on version 2.
 3. Rollback: publish a `fail-self-test` image as version 3, press, and confirm
    the device returns to version 2, reports `rolled_back`, and does not fetch
-   version 3 again.
+   version 3 again. It forgets this once a different version is offered and
+   downloaded into that slot.
 4. Refusal: publish `corrupt` and `wrong-key` images under new version numbers
    and confirm each is refused (`verify_failed`) and retried at most twice.
 5. Low battery: confirm an offer is skipped below 3.5 V (bench supply or a
-   partly discharged battery).
+   partly discharged battery). Not run in the 2026-12-01 bench run, where the
+   battery was charging; host tests cover it.
 6. Deep-sleep wakes after each case run the expected image.
 
 ## Rollout order

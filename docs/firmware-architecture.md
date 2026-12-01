@@ -194,10 +194,24 @@ and stored PTT playback path passed hardware tests; release-driven capture and
 multi-press arbitration are implemented and build-tested but still require an
 instrumented board validation pass.
 
-The 2026-12-01 over-the-air update work (partition layout, rollback, signed
-images, gateway endpoints, and System Health reporting) is host-tested and
-build-verified only. It has not yet run on the doorbell; see
-`firmware-release-checklist.md` for the bench sequence.
+The over-the-air update work passed a bench run on 2026-12-01 with the
+enclosure closed, following the sequence in `firmware-release-checklist.md`:
+
+- The one-time USB flash installed version 1, which then ran the core flows:
+  photo, repress, held-button voice message, homeowner replies and sleep.
+- Version 2 installed over the air (download and verification took 8.3 s),
+  confirmed itself after the restart, and ran after the next deep-sleep wake.
+- Version 3, built to fail its self-test, rolled back to version 2 by itself.
+  Version 2 did not fetch version 3 again.
+- A corrupted version 4 failed its checksum twice (`verify_failed`), and the
+  third offer was skipped without a download.
+- Version 5, signed with another key, was rejected at the signature check.
+- The low-battery skip was not run on hardware: the battery was charging at
+  3.8 V. Host tests cover it.
+
+Test images used versions 2 to 5, so the first real release is version 6.
+In the same run the status LED went out at the session end the doorbell had
+reported. The gateway received each close within about 0.2 s of that time.
 
 The 2026-08-23 pre-enclosure hardening pass added strict fragmented-MQTT
 assembly, HMAC-SHA256 command authentication and replay rejection, gateway-only
