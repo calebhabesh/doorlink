@@ -65,6 +65,8 @@ private:
                                 const char *device_id,
                                 const char *firmware_version,
                                 int timeout_ms = 30000);
+    /** The status LED and button ring show the session; both go out at its end. */
+    void session_lights_off();
     [[noreturn]] void sleep();
 
 

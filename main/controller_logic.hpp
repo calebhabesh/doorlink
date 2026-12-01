@@ -149,12 +149,18 @@ struct VisitorSession {
         return (std::max)(std::int64_t{0}, deadline - current_time_us);
     }
 
+    /**
+     * When the session ends unless more activity extends it: 60 s after the
+     * last activity, but never past the 90 s cap. It only moves later. The
+     * gateway is told this time, so the dashboard and the status LED agree.
+     */
+    std::int64_t end_us() const {
+        if (session_start_us == 0) return 0;
+        return (std::min)(last_activity_us + kPttIdleTimeoutUs, hard_deadline_us());
+    }
+
     bool is_expired(std::int64_t current_time_us) const {
-        if (session_start_us == 0) return true;
-        const std::int64_t hard_limit = hard_deadline_us();
-        const std::int64_t idle_limit = last_activity_us + kPttIdleTimeoutUs;
-        const std::int64_t effective_end = (std::min)(idle_limit, hard_limit);
-        return current_time_us >= effective_end;
+        return session_start_us == 0 || current_time_us >= end_us();
     }
 
     void touch_activity(std::int64_t current_time_us) {

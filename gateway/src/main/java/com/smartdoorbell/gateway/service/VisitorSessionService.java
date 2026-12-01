@@ -72,11 +72,9 @@ public class VisitorSessionService {
                 .map(Event::getImageKey).filter(key -> key != null && !key.isBlank()
                         && !Event.PENDING_IMAGE_KEY.equals(key))
                 .findFirst().orElse(null);
-        LocalDateTime endsAt = earlier(
-                session.getStartedAt().plusSeconds(maxAgeSeconds),
-                session.getLastActivityAt().plusSeconds(idleTimeoutSeconds));
-        String status = session.getClosedAt() != null || !endsAt.isAfter(LocalDateTime.now())
-                ? "CLOSED" : session.getStatus();
+        LocalDateTime endsAt = session.endsAt(maxAgeSeconds, idleTimeoutSeconds);
+        String status = session.isOpenAt(LocalDateTime.now(), maxAgeSeconds,
+                idleTimeoutSeconds) ? session.getStatus() : "CLOSED";
         int recordingCount = presses.stream().mapToInt(press -> press.recordings().size()).sum();
         return new SessionView(session.getId(), session.getSessionId(),
                 session.getStartedAt(), session.getLastActivityAt(), endsAt,
@@ -157,10 +155,6 @@ public class VisitorSessionService {
     private ReplyView replyView(IntercomMessage reply) {
         return new ReplyView(reply.getMessageId(), reply.getSender(), reply.getAudioKey(),
                 reply.getDurationMs(), reply.getCreatedAt(), reply.getDeliveredAt());
-    }
-
-    private static LocalDateTime earlier(LocalDateTime left, LocalDateTime right) {
-        return left.isBefore(right) ? left : right;
     }
 
     public record SessionView(Long id, String sessionId, LocalDateTime startedAt,

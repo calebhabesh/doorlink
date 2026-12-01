@@ -19,6 +19,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.integration.annotation.ServiceActivator;
@@ -58,6 +59,9 @@ public class EventController {
 
     @Value("${mqtt.topic.events:doorbell/events}")
     private String eventsTopic;
+
+    @Value("${intercom.session.max-age-seconds:90}")
+    private long sessionMaxAgeSeconds;
 
     private static final Pattern EVENT_ID_PATTERN =
             Pattern.compile("[A-Za-z0-9_-]{8,64}");
@@ -249,6 +253,9 @@ public class EventController {
             eventRepository.save(press);
         }
         session.touch(now);
+        if (validSessionEnd(request.sessionEndsInMs())) {
+            session.reportDeviceEnd(now, request.sessionEndsInMs());
+        }
         sessionRepository.save(session);
 
         EventAlertService.TriggerOutcome outcome =
@@ -351,7 +358,7 @@ public class EventController {
                                  Integer pressNumber, String eventType,
                                  String deviceId, String firmwareVersion,
                                  Integer wifiRssiDbm, Integer batteryMillivolts,
-                                 Boolean dispatchAlerts) {}
+                                 Boolean dispatchAlerts, Integer sessionEndsInMs) {}
 
     public record TriggerResponse(String pressId, String sessionId,
                                   boolean pressCreated, boolean created,
@@ -365,6 +372,38 @@ public class EventController {
                     sessionRepository.save(session);
                     broadcastSession("session-closed", session);
                     return ResponseEntity.ok(visitorSessionService.view(session));
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private boolean validSessionEnd(Integer endsInMs) {
+        return endsInMs != null && endsInMs > 0
+                && endsInMs <= sessionMaxAgeSeconds * 1000L;
+    }
+
+    public record SessionEndRequest(Integer endsInMs) {}
+
+    /**
+     * The doorbell reports when its session ends each time activity moves
+     * that end, so the dashboard counts down to when it stops listening.
+     */
+    @PostMapping(path = "/sessions/{sessionId}/deadline",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> reportSessionEnd(@PathVariable String sessionId,
+                                              @RequestBody SessionEndRequest request) {
+        if (!validSessionEnd(request.endsInMs())) {
+            return ResponseEntity.badRequest().body("Invalid session end");
+        }
+        return sessionRepository.findBySessionId(sessionId)
+                .<ResponseEntity<?>>map(session -> {
+                    if (session.getClosedAt() != null) {
+                        return ResponseEntity.status(HttpStatus.CONFLICT)
+                                .body("Session already closed");
+                    }
+                    session.reportDeviceEnd(LocalDateTime.now(), request.endsInMs());
+                    sessionRepository.save(session);
+                    broadcastSession("session-updated", session);
+                    return ResponseEntity.noContent().build();
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

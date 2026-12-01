@@ -201,6 +201,7 @@ void test_session_deadlines()
     VisitorSession unset{};
     expect(unset.is_expired(123), "a session that never started is expired");
     expect(unset.remaining_us(123) == 0, "a session that never started has no time");
+    expect(unset.end_us() == 0, "a session that never started has no end");
 
     VisitorSession session{};
     const std::int64_t start = 7 * kSec;
@@ -208,11 +209,16 @@ void test_session_deadlines()
     session.touch_activity(start);
     expect(session.remaining_us(start) == 90 * kSec, "sessions get 90 s");
     expect(session.remaining_us(start + 100 * kSec) == 0, "remaining time clamps at zero");
+    expect(session.end_us() == start + 60 * kSec, "an idle session ends 60 s after it starts");
 
     expect(!session.is_expired(start + 59 * kSec), "active before the idle timeout");
     expect(session.is_expired(start + 60 * kSec), "60 s without activity ends the session");
 
+    session.touch_activity(start + 20 * kSec);
+    expect(session.end_us() == start + 80 * kSec, "activity moves the end 60 s past it");
+
     session.touch_activity(start + 50 * kSec);
+    expect(session.end_us() == start + 90 * kSec, "the end stops at the 90 s cap");
     expect(!session.is_expired(start + 89 * kSec), "activity extends the idle window");
     expect(session.is_expired(start + 90 * kSec), "activity never extends past the 90 s cap");
 }

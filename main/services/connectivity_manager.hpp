@@ -32,6 +32,15 @@ public:
     esp_err_t close_session(const char *session_id, int timeout_ms = 5000) const;
     esp_err_t complete_press(const char *press_id, std::uint32_t duration_ms,
                              int timeout_ms = 5000) const;
+    /**
+     * The session's current end on this wake's clock. Every alert sends the
+     * time left, so the dashboard counts down to the moment the doorbell
+     * actually stops listening.
+     */
+    void set_session_end_us(std::int64_t end_us) { session_end_us_.store(end_us); }
+    /** Sends the time left in the session when activity moves its end. */
+    esp_err_t report_session_end(const char *session_id,
+                                 int timeout_ms = 1500) const;
     void set_battery_millivolts(std::uint32_t millivolts)
     {
         battery_millivolts_.store(millivolts);
@@ -43,6 +52,8 @@ public:
 private:
     std::atomic_bool connected_{false};
     std::atomic_uint32_t battery_millivolts_{0};
+    std::atomic<std::int64_t> session_end_us_{0};
+    std::uint32_t session_ends_in_ms() const;
 };
 
 }  // namespace doorbell

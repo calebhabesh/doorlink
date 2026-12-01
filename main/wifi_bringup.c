@@ -359,6 +359,7 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
                                              const char *device_id,
                                              const char *firmware_version,
                                              uint32_t battery_millivolts,
+                                             uint32_t session_ends_in_ms,
                                              bool dispatch_alerts,
                                              int timeout_ms)
 {
@@ -376,7 +377,13 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
     } else {
         snprintf(battery_text, sizeof(battery_text), "null");
     }
-    char body[448];
+    char ends_text[16];
+    if (session_ends_in_ms > 0) {
+        snprintf(ends_text, sizeof(ends_text), "%" PRIu32, session_ends_in_ms);
+    } else {
+        snprintf(ends_text, sizeof(ends_text), "null");
+    }
+    char body[480];
     int body_len;
     if (has_rssi) {
         body_len = snprintf(body, sizeof(body),
@@ -384,23 +391,25 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
                             "\"deviceId\":\"%s\",\"firmwareVersion\":\"%s\","
                             "\"dispatchAlerts\":%s,"
                             "\"wifiRssiDbm\":%d,"
-                            "\"batteryMillivolts\":%s}",
+                            "\"batteryMillivolts\":%s,"
+                            "\"sessionEndsInMs\":%s}",
                             event_id, event_type,
                             device_id ? device_id : "",
                             firmware_version ? firmware_version : "",
                             dispatch_alerts ? "true" : "false",
-                            rssi_dbm, battery_text);
+                            rssi_dbm, battery_text, ends_text);
     } else {
         body_len = snprintf(body, sizeof(body),
                             "{\"eventId\":\"%s\",\"eventType\":\"%s\","
                             "\"deviceId\":\"%s\",\"firmwareVersion\":\"%s\","
                             "\"dispatchAlerts\":%s,"
-                            "\"batteryMillivolts\":%s}",
+                            "\"batteryMillivolts\":%s,"
+                            "\"sessionEndsInMs\":%s}",
                             event_id, event_type,
                             device_id ? device_id : "",
                             firmware_version ? firmware_version : "",
                             dispatch_alerts ? "true" : "false",
-                            battery_text);
+                            battery_text, ends_text);
     }
     if (body_len < 0 || (size_t)body_len >= sizeof(body)) {
         return ESP_ERR_INVALID_SIZE;
@@ -450,18 +459,14 @@ esp_err_t wifi_bringup_trigger_event(const char *event_id,
 {
     return wifi_bringup_trigger_event_timeout(event_id, event_type, device_id,
                                                firmware_version,
-                                               0,
+                                               0, 0,
                                                dispatch_alerts, 5000);
 }
 
-esp_err_t wifi_bringup_close_session(const char *session_id, int timeout_ms)
+/* POSTs a small JSON body (or none) to a gateway URL and requires a 2xx. */
+static esp_err_t post_gateway_json(const char *url, const char *body,
+                                   int timeout_ms)
 {
-    if (!session_id || strlen(session_id) < 8) return ESP_ERR_INVALID_ARG;
-    char url[320];
-    int length = snprintf(url, sizeof(url), "%s/sessions/%s/close",
-                          GATEWAY_API_URL, session_id);
-    if (length < 0 || (size_t)length >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
-
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_POST,
@@ -472,18 +477,51 @@ esp_err_t wifi_bringup_close_session(const char *session_id, int timeout_ms)
         esp_timer_get_time() + (int64_t)config.timeout_ms * 1000LL;
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return ESP_ERR_NO_MEM;
+    if (body) {
+        esp_http_client_set_header(client, "Content-Type", "application/json");
+    }
 #ifdef GATEWAY_API_KEY
     esp_http_client_set_header(client, "X-API-Key", GATEWAY_API_KEY);
 #endif
     int status = 0;
     esp_err_t err = perform_bounded_post(
-        client, NULL, 0, deadline_us, &status);
+        client, body, body ? strlen(body) : 0, deadline_us, &status);
     if (err == ESP_OK) {
         if (status < 200 || status >= 300) err = ESP_FAIL;
     }
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
     return err;
+}
+
+esp_err_t wifi_bringup_close_session(const char *session_id, int timeout_ms)
+{
+    if (!session_id || strlen(session_id) < 8) return ESP_ERR_INVALID_ARG;
+    char url[320];
+    int length = snprintf(url, sizeof(url), "%s/sessions/%s/close",
+                          GATEWAY_API_URL, session_id);
+    if (length < 0 || (size_t)length >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
+    return post_gateway_json(url, NULL, timeout_ms);
+}
+
+esp_err_t wifi_bringup_report_session_end(const char *session_id,
+                                          uint32_t ends_in_ms,
+                                          int timeout_ms)
+{
+    if (!session_id || strlen(session_id) < 8 || ends_in_ms == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char url[320];
+    int length = snprintf(url, sizeof(url), "%s/sessions/%s/deadline",
+                          GATEWAY_API_URL, session_id);
+    if (length < 0 || (size_t)length >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
+    char body[48];
+    int body_length = snprintf(body, sizeof(body), "{\"endsInMs\":%" PRIu32 "}",
+                               ends_in_ms);
+    if (body_length < 0 || (size_t)body_length >= sizeof(body)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    return post_gateway_json(url, body, timeout_ms);
 }
 
 esp_err_t wifi_bringup_complete_press(const char *press_id,
@@ -504,30 +542,7 @@ esp_err_t wifi_bringup_complete_press(const char *press_id,
     if (body_length < 0 || (size_t)body_length >= sizeof(body)) {
         return ESP_ERR_INVALID_SIZE;
     }
-
-    esp_http_client_config_t config = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .timeout_ms = timeout_ms > 0 ? timeout_ms : 5000,
-        .disable_auto_redirect = true,
-    };
-    const int64_t deadline_us =
-        esp_timer_get_time() + (int64_t)config.timeout_ms * 1000LL;
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) return ESP_ERR_NO_MEM;
-    esp_http_client_set_header(client, "Content-Type", "application/json");
-#ifdef GATEWAY_API_KEY
-    esp_http_client_set_header(client, "X-API-Key", GATEWAY_API_KEY);
-#endif
-    int status = 0;
-    esp_err_t err = perform_bounded_post(
-        client, body, (size_t)body_length, deadline_us, &status);
-    if (err == ESP_OK) {
-        if (status < 200 || status >= 300) err = ESP_FAIL;
-    }
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-    return err;
+    return post_gateway_json(url, body, timeout_ms);
 }
 
 esp_err_t wifi_bringup_upload_jpeg_timeout(const uint8_t *jpeg,

@@ -23,9 +23,12 @@ function sessionIsActive(session: VisitorSession, now: number) {
   return session.status === 'ACTIVE' && Date.parse(session.endsAt) > now;
 }
 
+// endsAt is when the doorbell itself stops listening; its status LED goes out
+// at that moment. A session the doorbell closed has ended even if time remains.
 function remainingLabel(session: VisitorSession, now: number) {
-  const seconds = Math.max(0, Math.ceil((Date.parse(session.endsAt) - now) / 1000));
-  return seconds > 0 ? `${seconds}s reply window` : 'Session ended';
+  if (!sessionIsActive(session, now)) return 'Session ended';
+  const seconds = Math.ceil((Date.parse(session.endsAt) - now) / 1000);
+  return `${seconds}s reply window`;
 }
 
 export default function Home() {

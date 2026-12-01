@@ -3,6 +3,7 @@ package com.smartdoorbell.gateway.controller;
 import com.smartdoorbell.gateway.config.MqttConfig;
 import com.smartdoorbell.gateway.config.MqttGateway;
 import com.smartdoorbell.gateway.entity.Event;
+import com.smartdoorbell.gateway.entity.VisitorSession;
 import com.smartdoorbell.gateway.repository.EventRepository;
 import com.smartdoorbell.gateway.repository.IntercomMessageRepository;
 import com.smartdoorbell.gateway.repository.SystemSettingsRepository;
@@ -86,6 +87,36 @@ class SystemControllerTest {
         assertTrue(payload.getValue().contains(EVENT_KEY));
         assertTrue(payload.getValue().contains("\"protocol\":\"v1\""));
         assertTrue(payload.getValue().matches(".*\"signature\":\"[0-9a-f]{64}\".*"));
+    }
+
+    @Test
+    void pttFollowsTheDoorbellsOwnSessionEnd() throws Exception {
+        String sessionId = "0123456789abcdef0123456789abcdef";
+        LocalDateTime now = LocalDateTime.now();
+        // 70 s in with no activity the gateway saw, but the doorbell said it
+        // listens 20 s more, so a reply must still be accepted.
+        VisitorSession session = new VisitorSession(sessionId, now.minusSeconds(70));
+        session.reportDeviceEnd(now, 20_000);
+        when(visitorSessionRepository.findBySessionId(sessionId))
+                .thenReturn(Optional.of(session));
+        when(eventRepository.findFirstBySessionOrderByPressNumberDesc(session))
+                .thenReturn(Optional.of(new Event(EVENT_KEY, now.minusSeconds(70),
+                        "DOORBELL_PRESS", "image.jpg", null)));
+
+        mockMvc.perform(post("/api/system/ptt/start")
+                        .contentType("application/json")
+                        .content("{\"sessionId\":\"" + sessionId + "\"}")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isOk());
+
+        session.close(now);
+        mockMvc.perform(post("/api/system/ptt/start")
+                        .contentType("application/json")
+                        .content("{\"sessionId\":\"" + sessionId + "\"}")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isConflict());
     }
 
     @Test

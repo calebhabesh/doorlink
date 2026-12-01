@@ -162,12 +162,9 @@ public class SystemController {
         LocalDateTime now = LocalDateTime.now();
         if (request.sessionId() != null && !request.sessionId().isBlank()) {
             return visitorSessionRepository.findBySessionId(request.sessionId().trim())
-                    .filter(session -> session.getClosedAt() == null)
                     .filter(session -> !session.getStartedAt().isAfter(now))
-                    .filter(session -> Duration.between(session.getStartedAt(), now).getSeconds()
-                            <= sessionMaxAgeSeconds)
-                    .filter(session -> Duration.between(session.getLastActivityAt(), now).getSeconds()
-                            <= sessionIdleTimeoutSeconds)
+                    .filter(session -> session.isOpenAt(now, sessionMaxAgeSeconds,
+                            sessionIdleTimeoutSeconds))
                     .flatMap(session -> eventRepository
                             .findFirstBySessionOrderByPressNumberDesc(session)
                             .map(event -> new ActiveTarget(session.getSessionId(), event, session)))

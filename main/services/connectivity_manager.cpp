@@ -1,6 +1,8 @@
 #include "services/connectivity_manager.hpp"
 
+#include "controller_logic.hpp"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "wifi_bringup.h"
 
 namespace doorbell {
@@ -40,7 +42,23 @@ esp_err_t ConnectivityManager::trigger(const char *event_id,
     return wifi_bringup_trigger_event_timeout(event_id, event_type, device_id,
                                       firmware_version,
                                       battery_millivolts_.load(),
+                                      session_ends_in_ms(),
                                       dispatch_alerts, timeout_ms);
+}
+
+std::uint32_t ConnectivityManager::session_ends_in_ms() const
+{
+    return static_cast<std::uint32_t>(
+        remaining_ms_until(session_end_us_.load(), esp_timer_get_time()));
+}
+
+esp_err_t ConnectivityManager::report_session_end(const char *session_id,
+                                                  int timeout_ms) const
+{
+    if (!connected_.load()) return ESP_ERR_INVALID_STATE;
+    const std::uint32_t ends_in_ms = session_ends_in_ms();
+    if (ends_in_ms == 0) return ESP_ERR_INVALID_STATE;
+    return wifi_bringup_report_session_end(session_id, ends_in_ms, timeout_ms);
 }
 
 esp_err_t ConnectivityManager::upload(const CapturedImage *image,

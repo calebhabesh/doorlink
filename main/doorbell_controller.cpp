@@ -1067,8 +1067,25 @@ void DoorbellController::handle_ptt_session()
     const char *firmware_version = esp_app_get_description()->version;
     IntercomCommand deferred_reply{};
     bool has_deferred_reply = false;
+    std::int64_t reported_end_us = 0;
 
     while (!session_.is_expired(esp_timer_get_time())) {
+        // The doorbell decides when the session ends. Tell the gateway each
+        // time activity moves that end, so the dashboard counts down to the
+        // moment the status LED goes out. A lost report is not retried; the
+        // next activity sends a fresh one, and the close request ends it.
+        const std::int64_t end_us = session_.end_us();
+        if (end_us != reported_end_us) {
+            reported_end_us = end_us;
+            connectivity_.set_session_end_us(end_us);
+            const esp_err_t end_err =
+                connectivity_.report_session_end(session_.session_id);
+            if (end_err != ESP_OK && connectivity_.connected()) {
+                ESP_LOGW(kTag, "Session end report failed: %s",
+                         esp_err_to_name(end_err));
+            }
+        }
+
         IntercomCommand command{};
         bool has_command = false;
         if (has_deferred_reply && !visitor_capture_window_active_.load()) {
@@ -1151,6 +1168,9 @@ void DoorbellController::handle_ptt_session()
         }
     }
 
+    // The session is over: the lights go out as the dashboard's countdown
+    // reaches zero. Closing, any update check and sleep follow with them off.
+    session_lights_off();
     intercom_.stop();
 
     ESP_LOGI(kTag, "session=%s VISITOR_SESSION_EXPIRED total_presses=%" PRIu32 " cycles_started=%" PRIu32 " cycles_finished=%" PRIu32 " uploads_succeeded=%" PRIu32 " duration=%.1fs",
@@ -1159,8 +1179,17 @@ void DoorbellController::handle_ptt_session()
              static_cast<double>(esp_timer_get_time() - session_.session_start_us) / 1000000.0);
 }
 
+void DoorbellController::session_lights_off()
+{
+    gpio_set_level(STATUS_LED_PIN, 0);
+    ring_fade_stop();
+}
+
 [[noreturn]] void DoorbellController::sleep()
 {
+    // Off before closing and any update check: the lights show the session,
+    // not the shutdown work after it.
+    session_lights_off();
     set_state(DeviceState::PreparingSleep);
     shutting_down_.store(true);
     stop_button_monitor();
@@ -1215,7 +1244,6 @@ void DoorbellController::handle_ptt_session()
     }
     (void)connectivity_.shutdown();
     ring_fade_stop();
-    gpio_set_level(STATUS_LED_PIN, 0);
     ota_.refuse_sleep_while_pending();
 
     set_state(DeviceState::WaitingForRelease);
@@ -1296,6 +1324,7 @@ void DoorbellController::handle_ptt_session()
     session_.touch_activity(started_us);
     session_.press_count = 1;
     next_press_number_.store(1);
+    connectivity_.set_session_end_us(session_.end_us());
 
     const char *firmware_version = esp_app_get_description()->version;
     ESP_LOGI(kTag, "Session started id=%s device=%s firmware=%s",

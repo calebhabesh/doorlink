@@ -13,6 +13,7 @@ import com.smartdoorbell.gateway.service.HouseholdAuthService;
 import com.smartdoorbell.gateway.entity.VisitorSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -27,6 +28,7 @@ import java.nio.ByteOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -36,6 +38,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @WebMvcTest(controllers = EventController.class, properties = "gateway.api.key=test-api-key")
 public class EventControllerTest {
@@ -271,5 +275,75 @@ public class EventControllerTest {
         assertEquals(640, press.getPressDurationMs());
         verify(eventRepository).save(press);
         verify(minioService, never()).uploadFile(any(), any());
+    }
+
+    @Test
+    public void testTriggerCarriesTheDoorbellsSessionEnd() throws Exception {
+        String sessionId = "0123456789abcdef0123456789abcdef";
+        when(eventAlertService.trigger(sessionId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        sessionId, true, LocalDateTime.now()));
+
+        LocalDateTime before = LocalDateTime.now();
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS",
+                         "deviceId":"front-door","firmwareVersion":"2",
+                         "sessionEndsInMs":56400}
+                        """.formatted(sessionId))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk());
+        LocalDateTime after = LocalDateTime.now();
+
+        ArgumentCaptor<VisitorSession> saved = ArgumentCaptor.forClass(VisitorSession.class);
+        verify(visitorSessionRepository, atLeastOnce()).save(saved.capture());
+        LocalDateTime end = saved.getValue().getDeviceEndsAt();
+        assertTrue(!end.isBefore(before.plusNanos(56_400_000_000L))
+                && !end.isAfter(after.plusNanos(56_400_000_000L)), String.valueOf(end));
+    }
+
+    @Test
+    public void testSessionEndReportUpdatesTheSession() throws Exception {
+        String sessionId = "0123456789abcdef0123456789abcdef";
+        VisitorSession session = new VisitorSession(sessionId, LocalDateTime.now());
+        when(visitorSessionRepository.findBySessionId(sessionId))
+                .thenReturn(Optional.of(session));
+
+        mockMvc.perform(post("/api/events/sessions/" + sessionId + "/deadline")
+                .contentType("application/json")
+                .content("{\"endsInMs\":36000}")
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isNoContent());
+
+        assertTrue(session.getDeviceEndsAt().isAfter(LocalDateTime.now().plusSeconds(35)));
+        verify(visitorSessionRepository).save(session);
+    }
+
+    @Test
+    public void testSessionEndReportIsValidated() throws Exception {
+        String sessionId = "0123456789abcdef0123456789abcdef";
+        String url = "/api/events/sessions/" + sessionId + "/deadline";
+        VisitorSession closed = new VisitorSession(sessionId, LocalDateTime.now());
+        closed.close(LocalDateTime.now());
+        when(visitorSessionRepository.findBySessionId(sessionId))
+                .thenReturn(Optional.of(closed));
+
+        for (String body : new String[] {"{\"endsInMs\":0}", "{\"endsInMs\":90001}", "{}"}) {
+            mockMvc.perform(post(url).contentType("application/json").content(body)
+                    .header("X-API-Key", "test-api-key"))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post(url).contentType("application/json")
+                .content("{\"endsInMs\":1000}").header("X-API-Key", "test-api-key"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/events/sessions/unknown-session/deadline")
+                .contentType("application/json")
+                .content("{\"endsInMs\":1000}").header("X-API-Key", "test-api-key"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(url).contentType("application/json")
+                .content("{\"endsInMs\":1000}"))
+                .andExpect(status().isUnauthorized());
+        assertNull(closed.getDeviceEndsAt());
     }
 }

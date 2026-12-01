@@ -143,7 +143,8 @@ old phy_init offset does not matter.
   version it last rolled back from, has failed fewer than two times since the
   last reset, fits the slot, and this wake's battery reading is at least
   3.5 V. The erase, download, and verification share a 120-second deadline. A
-  button press during an install is not handled.
+  button press during an install is not handled. The status LED and button
+  ring are already off by then, because they show only the visitor session.
 - **Rollback:** the bootloader has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. The
   first boot after an install is a software reset, so the controller checks for
   `ESP_OTA_IMG_PENDING_VERIFY` before anything else. The self-test joins

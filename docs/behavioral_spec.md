@@ -26,9 +26,17 @@ The session ends at the earlier of:
 - 60 seconds since the last visitor/PTT activity; or
 - 90 seconds since the first press.
 
-Firmware explicitly closes the session before sleep when the gateway is
-reachable. The gateway and dashboard infer closure from the same 60/90-second
-limits if that close request is lost.
+The firmware owns this end time. The first alert sends the time left, and
+each activity that moves the end sends `POST /api/events/sessions/{id}/deadline`
+with the new time left. The dashboard's reply-window badge counts down to that
+moment, and the gateway accepts homeowner replies until then. The status LED
+(D3) is lit from the wake until that moment, and the button ring stops with it.
+Closing the session, any firmware update check, and sleep follow with both
+lights off. Firmware explicitly closes the session before sleep when the
+gateway is reachable. If that close request is lost, the gateway treats the
+session as ended at the last reported end time. Firmware that reports no end
+time falls back to an estimate of the same 60/90-second limits from what the
+gateway saw.
 
 Every press is persisted with its own idempotency key. The first press dispatches
 the indoor/Home Assistant chime immediately after the initial shutter closes.
