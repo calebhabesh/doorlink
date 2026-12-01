@@ -27,7 +27,10 @@ measurements on the assembled device.
   trigger and media upload. Dashboard percentage is an estimate; it is not a
   measured state of charge or a low-battery cutoff.
 
-Run the reproducible software gates:
+Run the reproducible software gates. CI (`.github/workflows/ci.yml`) runs the
+same tests and production build on every push, but with
+`main/config.example.h`, so build locally with the real `main/config.h` before
+flashing:
 
 ```bash
 ./scripts/test-firmware-guards.sh

@@ -41,7 +41,8 @@ gateway and gives media a stable object key.
 
 | Layer | Language | Responsibility |
 | --- | --- | --- |
-| `DoorbellController` | C++ | State machine, retry policy, event type, shutdown orchestration |
+| `DoorbellController` | C++ | State machine, event type, shutdown orchestration |
+| `controller_logic.hpp` | C++ | Hardware-free decisions the controller uses: shared-deadline retries, button debouncing, session limits, recording budgets, wake classification, and the per-state Wi-Fi/camera power flags |
 | `CameraService` / `CapturedImage` | C++ | RAII ownership of the PSRAM JPEG |
 | `ConnectivityManager` | C++ | Bounded Wi-Fi/upload lifecycle and shutdown guard |
 | `IntercomService` / `intercom_protocol` | C++ | Signed command validation, fragment assembly, URL policy, and bounded playback |
@@ -52,7 +53,25 @@ gateway and gives media a stable object key.
 
 There is no inheritance hierarchy, exception path, or RTTI dependency.
 Follow-up turn metadata is bounded heap state and visitor WAV/JPEG payloads use
-PSRAM where available. ESP-IDF errors remain `esp_err_t`.
+PSRAM where available. ESP-IDF errors remain `esp_err_t`. The chime is raw
+16-bit mono 44.1 kHz PCM in `main/assets/doorbell_chime.pcm`, embedded with
+`EMBED_FILES`.
+
+## Host tests and CI
+
+`controller_logic.hpp` and `intercom_protocol` take time, pin levels, and
+payloads as inputs and include no FreeRTOS or driver headers, so
+`./scripts/test-firmware-guards.sh` compiles them for a PC with warnings as
+errors, using the stub headers in `tests/firmware/host/`, and runs
+`tests/firmware/`. The controller tests cover retry deadlines and backoff,
+button debounce and release detection, session idle and hard limits, recording
+budgets, wake classification, and that no controller state can power the camera
+while Wi-Fi RF is active (PWR-01).
+
+`.github/workflows/ci.yml` runs those tests with GCC and Clang, builds the
+production firmware in the `espressif/idf:v6.0.1` image with
+`main/config.example.h`, runs the gateway tests, and lints, type-checks, and
+builds the dashboard on every push to `main` and every pull request.
 
 ## Wake behavior
 

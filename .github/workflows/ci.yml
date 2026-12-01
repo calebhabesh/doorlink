@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware-host-tests:
+    name: Firmware host tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run with GCC
+        run: ./scripts/test-firmware-guards.sh
+      - name: Run with Clang
+        run: CXX=clang++ ./scripts/test-firmware-guards.sh
+      - name: Check deployment service units
+        run: ./scripts/test-production-services.sh
+
+  firmware-build:
+    name: Firmware build (ESP-IDF v6.0.1, production config)
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v6.0.1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the example device config
+        # main/config.h holds Wi-Fi and gateway secrets and is not committed.
+        run: cp main/config.example.h main/config.h
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py -B build-ci -D SDKCONFIG=build-ci/sdkconfig \
+            -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;config/firmware/sdkconfig.production.defaults' \
+            build
+      - name: Report image size
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -B build-ci -D SDKCONFIG=build-ci/sdkconfig size
+
+  gateway:
+    name: Gateway tests
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: gateway
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: ./mvnw -B test
+
+  dashboard:
+    name: Dashboard lint, type check, and build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          # Matches dashboard/Dockerfile.pi.
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm run build
