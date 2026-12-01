@@ -127,11 +127,15 @@ clean ESP-IDF 6.0.1 production build pass. This revision has not yet been
 flashed or battery-cycle tested; see `firmware-release-checklist.md`.
 
 The production controller also takes a calibrated 16-sample +BATT reading from
-GPIO1 before starting the speaker, camera, or radio. The gateway retains the
-millivolt value and sample time; System Health exposes those authoritative
-fields plus a coarse, explicitly estimated one-cell Li-ion percentage. It does
-not infer charger state, thermistor temperature, remaining runtime, or a
-low-battery cutoff.
+GPIO1 before starting the speaker, camera, or radio. The gateway keeps one
+reading per wake in `battery_readings`, outside the event retention policy, and
+System Health charts it with a coarse, explicitly estimated one-cell Li-ion
+percentage. A charge is inferred when a reading rises at least 150 mV above the
+previous one; drain rate and time left are least-squares estimates over the
+current charge's voltage-derived percentages, not fuel-gauge measurements. The
+gateway sends one ntfy alert per charge when a reading falls below 3.60 V. The
+firmware still has no low-battery cutoff, and charger state and thermistor
+temperature are not reported.
 
 The current production flow supersedes the USB-validated trigger-first order:
 the first QXGA frame is captured before Wi-Fi starts, then its owned JPEG is

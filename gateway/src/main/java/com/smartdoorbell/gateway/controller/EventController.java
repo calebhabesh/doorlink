@@ -210,7 +210,7 @@ public class EventController {
                     eventAlertService.completeUpload(
                             pressId != null ? pressId : eventId, eventType);
             deviceTelemetryService.record(deviceId, firmwareVersion, eventType,
-                    pressId, sanitizeRssi(wifiRssiDbm),
+                    pressId, resolvedSessionId, sanitizeRssi(wifiRssiDbm),
                     sanitizeBatteryMillivolts(batteryMillivolts));
             
             return ResponseEntity.ok("Event processed successfully with image key: "
@@ -255,7 +255,7 @@ public class EventController {
                 eventAlertService.trigger(eventId, eventType,
                         request.dispatchAlerts() == null || request.dispatchAlerts());
         deviceTelemetryService.record(request.deviceId(),
-                request.firmwareVersion(), eventType, eventId,
+                request.firmwareVersion(), eventType, eventId, sessionId,
                 sanitizeRssi(request.wifiRssiDbm()),
                 sanitizeBatteryMillivolts(request.batteryMillivolts()));
         broadcastSession(newPress && pressNumber == 1 ? "session-started" : "press-started",

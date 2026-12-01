@@ -121,7 +121,7 @@ public class EventControllerTest {
                 "0123456789abcdef0123456789abcdef", "DOORBELL_PRESS");
         verify(deviceTelemetryService).record("front-door", "1.0.0",
                 "DOORBELL_PRESS", "0123456789abcdef0123456789abcdef",
-                -54, 4028);
+                "0123456789abcdef0123456789abcdef", -54, 4028);
     }
 
     private static byte[] wav(int durationMs) {
@@ -156,7 +156,7 @@ public class EventControllerTest {
 
         verify(deviceTelemetryService).record("front-door", "1.0.0",
                 "DOORBELL_PRESS", "0123456789abcdef0123456789abcdef",
-                -52, 3980);
+                "0123456789abcdef0123456789abcdef", -52, 3980);
     }
 
     @Test

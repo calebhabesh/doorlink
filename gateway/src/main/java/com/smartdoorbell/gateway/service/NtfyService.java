@@ -63,4 +63,29 @@ public class NtfyService {
             System.err.println("Failed to send ntfy notification: " + e.getMessage());
         }
     }
+
+    @Async
+    public void sendLowBatteryNotification(int millivolts, Integer percentageEstimate) {
+        if (!enabled) {
+            return;
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Title", "Doorbell battery is low");
+        headers.set("Tags", "battery, warning");
+        String healthUrl = dashboardUrl.replaceAll("/+$", "") + "/health";
+        headers.set("Click", healthUrl);
+        headers.set("Actions", "view, System Health, " + healthUrl);
+
+        String estimate = percentageEstimate == null ? ""
+                : " (about " + percentageEstimate + "% by voltage estimate)";
+        String message = String.format(java.util.Locale.ROOT,
+                "The doorbell reported %.2f V%s. Charge it soon; the firmware has no low-battery cutoff.",
+                millivolts / 1000.0, estimate);
+        try {
+            restTemplate.postForEntity("https://ntfy.sh/" + ntfyTopic,
+                    new HttpEntity<>(message, headers), String.class);
+        } catch (Exception e) {
+            System.err.println("Failed to send low-battery ntfy notification: " + e.getMessage());
+        }
+    }
 }

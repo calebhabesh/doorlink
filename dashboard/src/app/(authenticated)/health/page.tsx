@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, Cpu, Database, HardDrive, Radio, Server } from 'lucide-react';
-import { formatDateTime, formatTime } from '../../../lib/dateFormat';
+import { Activity, BatteryMedium, Camera, Cpu, Database, HardDrive, Radio, Server } from 'lucide-react';
+import BatteryHistoryChart, { type BatteryReadingPoint } from '../../../components/BatteryHistoryChart';
+import { formatDate, formatDateTime, formatTime } from '../../../lib/dateFormat';
 
 type ComponentStatus = 'UP' | 'DOWN' | 'UNKNOWN';
 
@@ -26,6 +27,45 @@ interface SystemHealthData {
     batteryStatus: 'NOT_REPORTED' | 'REPORTED';
   };
 }
+
+interface ChargeCycle {
+  index: number;
+  startedAt: string;
+  lastReadingAt: string;
+  startMillivolts: number;
+  latestMillivolts: number;
+  latestPercentEstimate: number | null;
+  readings: number;
+  presses: number;
+  daysElapsed: number;
+  percentPerWeekEstimate: number | null;
+  projectedDaysRemainingEstimate: number | null;
+  chargeDetected: boolean;
+  current: boolean;
+}
+
+interface PhotoDelivery {
+  windowDays: number;
+  presses: number;
+  photosUploaded: number;
+  medianSeconds: number | null;
+  p90Seconds: number | null;
+}
+
+interface DeviceMetricsData {
+  generatedAt: string;
+  battery: {
+    deviceId: string | null;
+    lowAlertMillivolts: number;
+    chargeJumpMillivolts: number;
+    readings: BatteryReadingPoint[];
+    cycles: ChargeCycle[];
+    currentCycle: ChargeCycle | null;
+  };
+  photoDelivery: PhotoDelivery[];
+}
+
+const volts = (millivolts: number) => `${(millivolts / 1000).toFixed(3)} V`;
 
 function statusClasses(status?: string) {
   if (status === 'UP' || status === 'KNOWN') {
@@ -56,6 +96,8 @@ function StatusBadge({ status }: { status?: string }) {
 export default function SystemHealth() {
   const [health, setHealth] = useState<SystemHealthData | null>(null);
   const [error, setError] = useState(false);
+  const [metrics, setMetrics] = useState<DeviceMetricsData | null>(null);
+  const [metricsError, setMetricsError] = useState(false);
 
   useEffect(() => {
     const fetchHealth = async () => {
@@ -70,9 +112,26 @@ export default function SystemHealth() {
       }
     };
 
+    const fetchMetrics = async () => {
+      try {
+        const response = await fetch('/api/system/device-metrics', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setMetrics(await response.json() as DeviceMetricsData);
+        setMetricsError(false);
+      } catch (fetchError) {
+        console.error('Failed to fetch device metrics', fetchError);
+        setMetricsError(true);
+      }
+    };
+
     void fetchHealth();
+    void fetchMetrics();
     const interval = setInterval(fetchHealth, 30000);
-    return () => clearInterval(interval);
+    const metricsInterval = setInterval(fetchMetrics, 60000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(metricsInterval);
+    };
   }, []);
 
   const gatewayStatus = error ? 'DOWN' : health?.gateway.status;
@@ -124,6 +183,9 @@ export default function SystemHealth() {
             Device contact and battery voltage are reported when an event wakes the doorbell. Charge percentage is an estimate from voltage, not a fuel-gauge measurement; charging state and battery temperature are not available.
           </p>
         </div>
+
+        <BatterySection metrics={metrics} error={metricsError} />
+        <PhotoDeliverySection metrics={metrics} error={metricsError} />
       </div>
     </div>
   );
@@ -140,11 +202,175 @@ function HealthCard({ icon, title, status, value, detail }: { icon: React.ReactN
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
       <span className="text-zinc-500 block text-xs uppercase tracking-wider mb-1">{label}</span>
       <span className="text-zinc-200 font-mono">{value}</span>
+      {detail && <span className="text-zinc-500 block text-xs mt-1">{detail}</span>}
     </div>
+  );
+}
+
+function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+  return (
+    <div className="md:col-span-2 lg:col-span-4 bg-zinc-950 border border-zinc-800 p-6 rounded-3xl shadow-lg">
+      <div className="flex items-center gap-2 mb-4">
+        {icon}
+        <h3 className="text-zinc-500 text-sm font-bold uppercase tracking-widest">{title}</h3>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function BatterySection({ metrics, error }: { metrics: DeviceMetricsData | null; error: boolean }) {
+  const icon = <BatteryMedium className="w-5 h-5 text-sky-400" />;
+  if (!metrics) {
+    return (
+      <SectionCard icon={icon} title="Battery">
+        <p className="text-zinc-400 text-sm">{error ? 'Battery history is unavailable.' : 'Loading battery history...'}</p>
+      </SectionCard>
+    );
+  }
+
+  const { battery } = metrics;
+  const current = battery.currentCycle;
+  const completed = battery.cycles.filter((cycle) => !cycle.current);
+  const chargeObserved = current?.chargeDetected ?? false;
+
+  return (
+    <SectionCard icon={icon} title="Battery">
+      {current && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm mb-6">
+          <Metric
+            label={chargeObserved ? 'Charged' : 'Last charge'}
+            value={chargeObserved ? formatDate(current.startedAt) : 'Not observed yet'}
+            detail={chargeObserved
+              ? `${current.daysElapsed.toFixed(1)} days ago at ${volts(current.startMillivolts)}`
+              : `History starts ${formatDate(current.startedAt)}; the next charge is detected automatically`}
+          />
+          <Metric
+            label={chargeObserved ? 'Presses on this charge' : 'Presses since history start'}
+            value={`${current.presses}`}
+            detail={`${current.readings} battery ${current.readings === 1 ? 'reading' : 'readings'}`}
+          />
+          <Metric
+            label="Estimated drain"
+            value={current.percentPerWeekEstimate !== null ? `~${current.percentPerWeekEstimate}% / week` : 'Not enough data'}
+            detail={current.percentPerWeekEstimate !== null ? 'Fit to voltage-based percentages' : 'Needs 3 readings over 3+ days'}
+          />
+          <Metric
+            label="Projected time left"
+            value={current.projectedDaysRemainingEstimate !== null ? `~${Math.round(current.projectedDaysRemainingEstimate)} days` : 'Not enough data'}
+            detail={`Latest ${volts(current.latestMillivolts)}${current.latestPercentEstimate !== null ? `, ~${current.latestPercentEstimate}%` : ''}`}
+          />
+        </div>
+      )}
+
+      <h4 className="text-zinc-300 text-sm font-semibold mb-1">Battery voltage at each wake</h4>
+      <p className="text-xs text-zinc-500 mb-3">Sampled before Wi-Fi, camera, or speaker load. Gaps between lines are detected charges.</p>
+      <BatteryHistoryChart
+        readings={battery.readings}
+        cycles={battery.cycles}
+        lowAlertMillivolts={battery.lowAlertMillivolts}
+        now={metrics.generatedAt}
+      />
+
+      {completed.length > 0 && (
+        <div className="mt-6 overflow-x-auto">
+          <h4 className="text-zinc-300 text-sm font-semibold mb-2">Previous charges</h4>
+          <table className="w-full text-sm text-left whitespace-nowrap">
+            <thead className="text-xs uppercase tracking-wider text-zinc-500">
+              <tr>
+                <th className="py-2 pr-4 font-medium">Started</th>
+                <th className="py-2 pr-4 font-medium">Last reading</th>
+                <th className="py-2 pr-4 font-medium text-right">Days</th>
+                <th className="py-2 pr-4 font-medium text-right">Voltage</th>
+                <th className="py-2 font-medium text-right">Presses</th>
+              </tr>
+            </thead>
+            <tbody className="text-zinc-300 font-mono" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {completed.slice().reverse().map((cycle) => (
+                <tr key={cycle.index} className="border-t border-zinc-800">
+                  <td className="py-2 pr-4">
+                    {formatDate(cycle.startedAt)}
+                    {!cycle.chargeDetected && <span className="ml-2 text-xs text-zinc-500 font-sans">history start, not a charge</span>}
+                  </td>
+                  <td className="py-2 pr-4">{formatDate(cycle.lastReadingAt)}</td>
+                  <td className="py-2 pr-4 text-right">{cycle.daysElapsed.toFixed(1)}</td>
+                  <td className="py-2 pr-4 text-right">{volts(cycle.startMillivolts)} → {volts(cycle.latestMillivolts)}</td>
+                  <td className="py-2 text-right">{cycle.presses}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <details className="mt-6 text-sm">
+        <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">Show all readings</summary>
+        <div className="mt-3 max-h-72 overflow-y-auto">
+          <table className="w-full text-left">
+            <thead className="text-xs uppercase tracking-wider text-zinc-500 sticky top-0 bg-zinc-950">
+              <tr>
+                <th className="py-2 pr-4 font-medium">Sampled</th>
+                <th className="py-2 pr-4 font-medium text-right">Voltage</th>
+                <th className="py-2 font-medium text-right">Estimate</th>
+              </tr>
+            </thead>
+            <tbody className="text-zinc-300 font-mono" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {battery.readings.slice().reverse().map((reading, index) => (
+                <tr key={`${reading.sampledAt}-${index}`} className="border-t border-zinc-800">
+                  <td className="py-1.5 pr-4">{formatDateTime(reading.sampledAt)}</td>
+                  <td className="py-1.5 pr-4 text-right">{volts(reading.millivolts)}</td>
+                  <td className="py-1.5 text-right">{reading.percentEstimate !== null ? `~${reading.percentEstimate}%` : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <p className="text-xs text-zinc-500 mt-5 font-mono">
+        Voltages are measured. A charge is inferred when a reading rises at least {battery.chargeJumpMillivolts} mV above the previous one, and starts at the first reading after it. Percentages, drain, and time left are estimates from a coarse voltage curve, not a fuel gauge. One alert is sent per charge when a reading falls below {(battery.lowAlertMillivolts / 1000).toFixed(2)} V.
+      </p>
+    </SectionCard>
+  );
+}
+
+function PhotoDeliverySection({ metrics, error }: { metrics: DeviceMetricsData | null; error: boolean }) {
+  const icon = <Camera className="w-5 h-5 text-sky-400" />;
+  return (
+    <SectionCard icon={icon} title="Photo delivery">
+      {!metrics ? (
+        <p className="text-zinc-400 text-sm">{error ? 'Photo delivery metrics are unavailable.' : 'Loading photo delivery...'}</p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+          {metrics.photoDelivery.map((window) => {
+            const rate = window.presses > 0
+              ? `${((window.photosUploaded / window.presses) * 100).toFixed(window.photosUploaded === window.presses ? 0 : 1)}%`
+              : null;
+            return (
+              <div key={window.windowDays} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                <span className="text-zinc-500 block text-xs uppercase tracking-wider mb-2">Last {window.windowDays} days</span>
+                <p className="text-2xl font-black text-white">
+                  {window.photosUploaded} of {window.presses}
+                  <span className="text-sm font-medium text-zinc-400 ml-2">{window.presses === 1 ? 'press' : 'presses'} delivered a photo{rate ? ` (${rate})` : ''}</span>
+                </p>
+                <p className="text-xs text-zinc-400 mt-2 font-mono">
+                  {window.medianSeconds !== null
+                    ? `Median ${window.medianSeconds.toFixed(1)} s, 90th percentile ${window.p90Seconds?.toFixed(1)} s from press alert to photo stored`
+                    : 'No timed uploads in this window'}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-xs text-zinc-500 mt-5 font-mono">
+        Counts initial presses whose alert reached the gateway; a wake that never connected to Wi-Fi is not visible here. Presses still uploading are excluded for two minutes.
+      </p>
+    </SectionCard>
   );
 }
