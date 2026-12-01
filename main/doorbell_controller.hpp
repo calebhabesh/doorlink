@@ -11,26 +11,10 @@
 #include "services/connectivity_manager.hpp"
 #include "services/intercom_service.hpp"
 #include "services/power_manager.hpp"
+#include "controller_logic.hpp"
 #include "system_events.hpp"
 
 namespace doorbell {
-
-enum class DeviceState : std::uint8_t {
-    Booting,
-    EarlyNotify,
-    RfQuiesce,
-    CameraPowerUp,
-    Capturing,
-    CameraPowerDown,
-    RecordingVisitor,
-    WifiReconnect,
-    Uploading,
-    ListeningForReply,
-    ReplyArmed,
-    PlayingReply,
-    PreparingSleep,
-    WaitingForRelease
-};
 
 class DoorbellController final {
 public:

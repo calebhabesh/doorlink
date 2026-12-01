@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
+# Builds and runs the firmware's host tests: firmware logic compiled for this
+# PC with tests/firmware/host/ standing in for the few ESP-IDF headers it needs.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-test_binary="$(mktemp /tmp/smart-doorbell-intercom-test.XXXXXX)"
-trap 'rm -f "$test_binary"' EXIT
+build_dir="$(mktemp -d "${TMPDIR:-/tmp}/smart-doorbell-host-tests.XXXXXX")"
+trap 'rm -rf "$build_dir"' EXIT
 
-${CXX:-c++} -std=c++17 -Wall -Wextra -Wpedantic -Werror \
-  -I"$repo_dir/main" \
+cxx_flags=(-std=c++17 -Wall -Wextra -Wpedantic -Werror
+  -I"$repo_dir/main" -I"$repo_dir/tests/firmware/host")
+
+run_test() {
+  local name="$1"
+  shift
+  echo "== $name"
+  ${CXX:-c++} "${cxx_flags[@]}" "$@" -o "$build_dir/$name"
+  "$build_dir/$name"
+}
+
+run_test intercom_protocol_test \
   "$repo_dir/main/services/intercom_protocol.cpp" \
-  "$repo_dir/tests/firmware/intercom_protocol_test.cpp" \
-  -o "$test_binary"
+  "$repo_dir/tests/firmware/intercom_protocol_test.cpp"
 
-"$test_binary"
+run_test controller_logic_test \
+  "$repo_dir/tests/firmware/controller_logic_test.cpp"

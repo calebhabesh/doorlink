@@ -23,14 +23,12 @@
 namespace doorbell {
 namespace {
 constexpr const char *kTag = "DoorbellController";
-constexpr unsigned kCaptureAttempts = 2;
-constexpr unsigned kTriggerAttempts = 2;
-constexpr unsigned kUploadAttempts = 2;
+constexpr RetryPolicy kCaptureRetry{2, 250};
+constexpr RetryPolicy kTriggerRetry{2, 200};
+constexpr RetryPolicy kUploadRetry{2, 500};
 constexpr std::uint32_t kRingFadeInMs = 1800;
 constexpr std::uint32_t kRingHoldMs = 2500;
 constexpr std::uint32_t kRingFadeOutMs = 1800;
-constexpr std::uint32_t kVisitorRecordingMaxMs =
-    DoorbellPolicy::kVisitorRecordingMaxMs;
 constexpr std::uint32_t kVisitorHoldMinimumMs =
     DoorbellPolicy::kVisitorHoldMinimumMs;
 constexpr std::uint32_t kRepressChimeHoldHandoffMs =
@@ -77,41 +75,6 @@ constexpr bool kPirEventsEnabled = false;
 #define DEVICE_ID "smart-doorbell"
 #endif
 
-const char *state_name(DeviceState state)
-{
-    switch (state) {
-    case DeviceState::Booting:
-        return "BOOTING";
-    case DeviceState::EarlyNotify:
-        return "EARLY_NOTIFY";
-    case DeviceState::RfQuiesce:
-        return "RF_QUIESCE";
-    case DeviceState::CameraPowerUp:
-        return "CAMERA_POWER_UP";
-    case DeviceState::Capturing:
-        return "CAPTURING";
-    case DeviceState::CameraPowerDown:
-        return "CAMERA_POWER_DOWN";
-    case DeviceState::RecordingVisitor:
-        return "RECORDING_VISITOR";
-    case DeviceState::WifiReconnect:
-        return "WIFI_RECONNECT";
-    case DeviceState::Uploading:
-        return "UPLOADING";
-    case DeviceState::ListeningForReply:
-        return "LISTENING_FOR_REPLY";
-    case DeviceState::ReplyArmed:
-        return "REPLY_ARMED";
-    case DeviceState::PlayingReply:
-        return "PLAYING_REPLY";
-    case DeviceState::PreparingSleep:
-        return "PREPARING_SLEEP";
-    case DeviceState::WaitingForRelease:
-        return "WAITING_FOR_RELEASE";
-    }
-    return "UNKNOWN";
-}
-
 void make_event_id(char (&event_id)[33])
 {
     std::snprintf(event_id, sizeof(event_id),
@@ -127,19 +90,17 @@ void log_elapsed(const char *stage, std::int64_t started_us)
 
 int remaining_deadline_ms(std::int64_t deadline_us)
 {
-    const std::int64_t remaining_us = deadline_us - esp_timer_get_time();
-    if (remaining_us <= 0) return 0;
-    return static_cast<int>((remaining_us + 999LL) / 1000LL);
+    return remaining_ms_until(deadline_us, esp_timer_get_time());
 }
 
-bool delay_with_deadline(std::uint32_t delay_ms, std::int64_t deadline_us)
+std::int64_t monotonic_now_us()
 {
-    if (remaining_deadline_ms(deadline_us) <=
-        static_cast<int>(delay_ms)) {
-        return false;
-    }
+    return esp_timer_get_time();
+}
+
+void sleep_ms(std::uint32_t delay_ms)
+{
     vTaskDelay(pdMS_TO_TICKS(delay_ms));
-    return esp_timer_get_time() < deadline_us;
 }
 
 struct GreetingCaptureTaskContext {
@@ -276,7 +237,7 @@ void record_followup_turn_task(void *arg)
     const std::int64_t handoff_us =
         turn->press_started_us +
         static_cast<std::int64_t>(kRepressChimeHoldHandoffMs) * 1000LL;
-    std::int64_t release_candidate_us = 0;
+    ButtonReleaseDetector release;
     while (esp_timer_get_time() < handoff_us &&
            !turn->shutting_down->load()) {
         const std::int64_t now_us = esp_timer_get_time();
@@ -285,11 +246,7 @@ void record_followup_turn_task(void *arg)
             complete_followup_turn(turn);
             return;
         }
-        if (gpio_get_level(DOORBELL_BUTTON_PIN) == 0) {
-            release_candidate_us = 0;
-        } else if (release_candidate_us == 0) {
-            release_candidate_us = now_us;
-        } else if (now_us - release_candidate_us >= 20000LL) {
+        if (release.update(gpio_get_level(DOORBELL_BUTTON_PIN), now_us)) {
             turn->result = ESP_OK;
             complete_followup_turn(turn);
             return;
@@ -443,14 +400,8 @@ esp_err_t DoorbellController::post_event(const SystemEvent &event)
 void DoorbellController::set_state(DeviceState state)
 {
     state_ = state;
-    wifi_rf_active_ = (state == DeviceState::EarlyNotify ||
-                       state == DeviceState::WifiReconnect ||
-                       state == DeviceState::Uploading ||
-                       state == DeviceState::ListeningForReply ||
-                       state == DeviceState::ReplyArmed ||
-                       state == DeviceState::PlayingReply);
-    cam_pwr_active_ = (state == DeviceState::CameraPowerUp ||
-                       state == DeviceState::Capturing);
+    wifi_rf_active_ = state_uses_wifi_rf(state);
+    cam_pwr_active_ = state_powers_camera(state);
 
     if (!validate_invariant_pwr_01(wifi_rf_active_, cam_pwr_active_)) {
         ESP_LOGE(kTag, "CRITICAL INVARIANT VIOLATION: PWR-01 violated! (RF=%d, CAM=%d)",
@@ -463,25 +414,13 @@ void DoorbellController::set_state(DeviceState state)
 
 esp_err_t DoorbellController::capture_with_retry(CapturedImage &image, int timeout_ms)
 {
-    if (timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-    const std::int64_t deadline_us =
-        esp_timer_get_time() + static_cast<std::int64_t>(timeout_ms) * 1000LL;
-    esp_err_t err = ESP_FAIL;
-    for (unsigned attempt = 1; attempt <= kCaptureAttempts; ++attempt) {
-        const int attempt_timeout_ms = remaining_deadline_ms(deadline_us);
-        if (attempt_timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-        ESP_LOGI(kTag, "Capture attempt %u/%u (remaining=%d ms)", attempt,
-                 kCaptureAttempts, attempt_timeout_ms);
-        err = camera_.capture(image, attempt_timeout_ms);
-        if (err == ESP_OK) {
-            return ESP_OK;
-        }
-        if (attempt < kCaptureAttempts &&
-            !delay_with_deadline(250, deadline_us)) {
-            return ESP_ERR_TIMEOUT;
-        }
-    }
-    return err;
+    return retry_within_deadline(
+        kCaptureRetry, timeout_ms, monotonic_now_us, sleep_ms,
+        [&](unsigned attempt, int attempt_timeout_ms) {
+            ESP_LOGI(kTag, "Capture attempt %u/%u (remaining=%d ms)", attempt,
+                     kCaptureRetry.attempts, attempt_timeout_ms);
+            return camera_.capture(image, attempt_timeout_ms);
+        });
 }
 
 esp_err_t DoorbellController::upload_with_retry(const CapturedImage *image,
@@ -492,54 +431,34 @@ esp_err_t DoorbellController::upload_with_retry(const CapturedImage *image,
                                                 const char *firmware_version,
                                                 int timeout_ms)
 {
-    if (timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-    const std::int64_t deadline_us =
-        esp_timer_get_time() + static_cast<std::int64_t>(timeout_ms) * 1000LL;
-    esp_err_t err = ESP_FAIL;
-    for (unsigned attempt = 1; attempt <= kUploadAttempts; ++attempt) {
-        const int attempt_timeout_ms = remaining_deadline_ms(deadline_us);
-        if (attempt_timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-        ESP_LOGI(kTag, "Upload attempt %u/%u (remaining=%d ms)", attempt,
-                 kUploadAttempts, attempt_timeout_ms);
-        err = connectivity_.upload(image, audio, event_type, event_id, device_id,
-                                   firmware_version, attempt_timeout_ms);
-        if (err == ESP_OK) {
-            return ESP_OK;
-        }
-        ESP_LOGW(kTag, "Upload attempt failed: %s", esp_err_to_name(err));
-        if (attempt < kUploadAttempts &&
-            !delay_with_deadline(500, deadline_us)) {
-            return ESP_ERR_TIMEOUT;
-        }
-    }
-    return err;
+    return retry_within_deadline(
+        kUploadRetry, timeout_ms, monotonic_now_us, sleep_ms,
+        [&](unsigned attempt, int attempt_timeout_ms) {
+            ESP_LOGI(kTag, "Upload attempt %u/%u (remaining=%d ms)", attempt,
+                     kUploadRetry.attempts, attempt_timeout_ms);
+            const esp_err_t err = connectivity_.upload(
+                image, audio, event_type, event_id, device_id,
+                firmware_version, attempt_timeout_ms);
+            if (err != ESP_OK) {
+                ESP_LOGW(kTag, "Upload attempt failed: %s", esp_err_to_name(err));
+            }
+            return err;
+        });
 }
 
 esp_err_t DoorbellController::trigger_with_retry(
     const char *event_id, const char *event_type, const char *device_id,
     const char *firmware_version, bool dispatch_alerts, int timeout_ms)
 {
-    if (timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-    const std::int64_t deadline_us =
-        esp_timer_get_time() + static_cast<std::int64_t>(timeout_ms) * 1000LL;
-    esp_err_t err = ESP_FAIL;
-    for (unsigned attempt = 1; attempt <= kTriggerAttempts; ++attempt) {
-        const int attempt_timeout_ms = remaining_deadline_ms(deadline_us);
-        if (attempt_timeout_ms <= 0) return ESP_ERR_TIMEOUT;
-        ESP_LOGI(kTag, "Early trigger attempt %u/%u (remaining=%d ms)", attempt,
-                 kTriggerAttempts, attempt_timeout_ms);
-        err = connectivity_.trigger(event_id, event_type, device_id,
-                                    firmware_version, dispatch_alerts,
-                                    attempt_timeout_ms);
-        if (err == ESP_OK) {
-            return ESP_OK;
-        }
-        if (attempt < kTriggerAttempts &&
-            !delay_with_deadline(200, deadline_us)) {
-            return ESP_ERR_TIMEOUT;
-        }
-    }
-    return err;
+    return retry_within_deadline(
+        kTriggerRetry, timeout_ms, monotonic_now_us, sleep_ms,
+        [&](unsigned attempt, int attempt_timeout_ms) {
+            ESP_LOGI(kTag, "Early trigger attempt %u/%u (remaining=%d ms)",
+                     attempt, kTriggerRetry.attempts, attempt_timeout_ms);
+            return connectivity_.trigger(event_id, event_type, device_id,
+                                         firmware_version, dispatch_alerts,
+                                         attempt_timeout_ms);
+        });
 }
 
 esp_err_t DoorbellController::handle_early_notify(
@@ -653,9 +572,8 @@ void DoorbellController::start_followup_capture(std::uint32_t press_number,
         .press_number = press_number,
         .press_started_us = press_started_us,
         .recorded_duration_ms = 0,
-        .max_duration_ms = static_cast<std::uint32_t>((std::min)(
-            static_cast<std::int64_t>(kVisitorRecordingMaxMs),
-            session_.remaining_us(press_started_us) / 1000LL)),
+        .max_duration_ms =
+            followup_turn_max_ms(session_.remaining_us(press_started_us)),
         .recording = {},
         .result = ESP_FAIL,
     };
@@ -702,59 +620,46 @@ void DoorbellController::start_button_monitor()
         gpio_set_direction(DOORBELL_BUTTON_PIN, GPIO_MODE_INPUT);
         gpio_pullup_en(DOORBELL_BUTTON_PIN);
 
-        int initial_level = gpio_get_level(DOORBELL_BUTTON_PIN);
-        int stable_btn_level = initial_level;
-        int candidate_btn_level = initial_level;
-        int64_t candidate_start_us = esp_timer_get_time();
-        bool button_released = (initial_level == 1);
+        ButtonEdgeDetector button(gpio_get_level(DOORBELL_BUTTON_PIN),
+                                  esp_timer_get_time());
 
         while (self->button_monitor_running_) {
-            int current_raw = gpio_get_level(DOORBELL_BUTTON_PIN);
-            int64_t now_us = esp_timer_get_time();
+            const int current_raw = gpio_get_level(DOORBELL_BUTTON_PIN);
+            const int64_t now_us = esp_timer_get_time();
 
-            if (current_raw != candidate_btn_level) {
-                candidate_btn_level = current_raw;
-                candidate_start_us = now_us;
-            } else if ((now_us - candidate_start_us) >= 20000LL &&
-                       candidate_btn_level != stable_btn_level) {
-                stable_btn_level = candidate_btn_level;
-                if (stable_btn_level == 1) {
-                    button_released = true;
-                } else if (stable_btn_level == 0 && button_released) {
-                    button_released = false;
-                    ESP_LOGI(kTag, "⚡ Button repress detected by ButtonMonitor!");
+            if (button.update(current_raw, now_us)) {
+                ESP_LOGI(kTag, "⚡ Button repress detected by ButtonMonitor!");
 
-                    // Publish the new physical edge before touching either
-                    // side of I2S. Older hold tasks must observe that they no
-                    // longer own the button, and any old microphone capture
-                    // must stop before this press can qualify for a new turn.
-                    portENTER_CRITICAL(&s_button_turn_lock);
-                    const std::uint32_t press_number =
-                        self->next_press_number_.fetch_add(1) + 1;
-                    portEXIT_CRITICAL(&s_button_turn_lock);
-                    if (self->audio_.capture_active()) {
-                        self->audio_.request_capture_stop();
-                    }
-
-                    // Every new down-edge is one press/possible visitor turn.
-                    // Repress audio is opportunistic and never queues behind
-                    // an active microphone or homeowner reply. If the local
-                    // chime already owns I2S, retrigger it in place so rapid
-                    // presses remain individually perceptible.
-                    (void)ring_animation_start(150, 1000, 300);
-                    const esp_err_t chime_err =
-                        chime_player_play_repress_async();
-                    if (chime_err != ESP_OK) {
-                        ESP_LOGW(kTag, "Could not start repress chime: %s",
-                                 esp_err_to_name(chime_err));
-                    }
-                    // Publish every physical edge. Its separate alert task
-                    // immediately asks the gateway to make the case-by-case
-                    // cooldown decision; lifecycle/media work may follow but
-                    // can never create a trailing webhook.
-                    self->pending_button_events_.fetch_add(1);
-                    self->start_followup_capture(press_number, now_us);
+                // Publish the new physical edge before touching either
+                // side of I2S. Older hold tasks must observe that they no
+                // longer own the button, and any old microphone capture
+                // must stop before this press can qualify for a new turn.
+                portENTER_CRITICAL(&s_button_turn_lock);
+                const std::uint32_t press_number =
+                    self->next_press_number_.fetch_add(1) + 1;
+                portEXIT_CRITICAL(&s_button_turn_lock);
+                if (self->audio_.capture_active()) {
+                    self->audio_.request_capture_stop();
                 }
+
+                // Every new down-edge is one press/possible visitor turn.
+                // Repress audio is opportunistic and never queues behind
+                // an active microphone or homeowner reply. If the local
+                // chime already owns I2S, retrigger it in place so rapid
+                // presses remain individually perceptible.
+                (void)ring_animation_start(150, 1000, 300);
+                const esp_err_t chime_err =
+                    chime_player_play_repress_async();
+                if (chime_err != ESP_OK) {
+                    ESP_LOGW(kTag, "Could not start repress chime: %s",
+                             esp_err_to_name(chime_err));
+                }
+                // Publish every physical edge. Its separate alert task
+                // immediately asks the gateway to make the case-by-case
+                // cooldown decision; lifecycle/media work may follow but
+                // can never create a trailing webhook.
+                self->pending_button_events_.fetch_add(1);
+                self->start_followup_capture(press_number, now_us);
             }
 
             vTaskDelay(pdMS_TO_TICKS(10));
@@ -807,13 +712,11 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
     RecordedAudio greeting;
     // The initial turn shares this cycle's media upload. Follow-up turns are
     // captured from their own down-edges and uploaded independently.
-    const bool record_visitor_greeting =
-        session_.alert_cycle_count == 1 &&
-        std::strcmp(event_type, "DOORBELL_PRESS") == 0;
-    const int greeting_budget_ms = static_cast<int>((std::min)(
-        static_cast<int64_t>(kVisitorRecordingMaxMs),
-        (std::max)(0LL, session_.remaining_us(esp_timer_get_time()) / 1000LL -
-                            10000LL)));
+    const int greeting_budget_ms = initial_greeting_budget_ms(
+        session_.remaining_us(esp_timer_get_time()));
+    const bool record_visitor_greeting = should_record_initial_greeting(
+        session_.alert_cycle_count,
+        std::strcmp(event_type, "DOORBELL_PRESS") == 0, greeting_budget_ms);
 
     StaticSemaphore_t greeting_completion_storage{};
     SemaphoreHandle_t greeting_completion = nullptr;
@@ -822,8 +725,7 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
     const std::int64_t greeting_task_deadline_us = (std::min)(
         session_.hard_deadline_us(),
         esp_timer_get_time() + kGreetingTaskHardLimitUs);
-    if (record_visitor_greeting &&
-        greeting_budget_ms >= static_cast<int>(kVisitorHoldMinimumMs)) {
+    if (record_visitor_greeting) {
         visitor_capture_window_active_.store(true);
         greeting_completion =
             xSemaphoreCreateBinaryStatic(&greeting_completion_storage);
@@ -1018,18 +920,12 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
 
     finish_greeting_task();
 
-    if (!greeting_task_started && record_visitor_greeting &&
-        greeting_budget_ms >= static_cast<int>(kVisitorHoldMinimumMs)) {
+    if (!greeting_task_started && record_visitor_greeting) {
         set_state(DeviceState::RecordingVisitor);
         std::uint32_t recorded_duration_ms = 0;
-        const std::int64_t fallback_remaining_us =
-            session_.hard_deadline_us() - esp_timer_get_time();
-        const std::uint32_t fallback_budget_ms =
-            fallback_remaining_us > 0
-                ? static_cast<std::uint32_t>((std::min)(
-                      static_cast<std::int64_t>(greeting_budget_ms),
-                      fallback_remaining_us / 1000LL))
-                : 0;
+        const std::uint32_t fallback_budget_ms = budget_within_remaining_ms(
+            greeting_budget_ms,
+            session_.hard_deadline_us() - esp_timer_get_time());
         const esp_err_t audio_err =
             fallback_budget_ms >= kVisitorHoldMinimumMs
                 ? audio_.record_button_hold(
@@ -1334,12 +1230,11 @@ void DoorbellController::handle_ptt_session()
     set_state(DeviceState::Booting);
     ESP_LOGI(kTag, "Wake reason: %s", wake_name(reason));
 
-    if (reason == WakeReason::Motion && !kPirEventsEnabled) {
-        ESP_LOGW(kTag, "Ignoring PIR wake because production PIR events are disabled");
-        sleep();
-    }
-
-    if (reason != WakeReason::Button && reason != WakeReason::Motion) {
+    const char *event_type = wake_event_type(reason, kPirEventsEnabled);
+    if (event_type == nullptr) {
+        if (reason == WakeReason::Motion) {
+            ESP_LOGW(kTag, "Ignoring PIR wake because production PIR events are disabled");
+        }
         sleep();
     }
 
@@ -1385,9 +1280,6 @@ void DoorbellController::handle_ptt_session()
     session_.press_count = 1;
     next_press_number_.store(1);
 
-    const char *event_type = reason == WakeReason::Button
-                                 ? "DOORBELL_PRESS"
-                                 : "PIR_MOTION";
     const char *firmware_version = esp_app_get_description()->version;
     ESP_LOGI(kTag, "Session started id=%s device=%s firmware=%s",
              session_.session_id, DEVICE_ID, firmware_version);
