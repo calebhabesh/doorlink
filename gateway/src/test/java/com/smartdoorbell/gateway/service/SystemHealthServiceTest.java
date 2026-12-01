@@ -27,6 +27,8 @@ class SystemHealthServiceTest {
     private MqttConnectionMonitor mqttMonitor;
     @Mock
     private DeviceStatusRepository deviceStatusRepository;
+    @Mock
+    private FirmwareReleaseService firmwareReleaseService;
 
     @Test
     void snapshotUsesProbesAndDoesNotInventDevicePower() throws Exception {
@@ -38,7 +40,8 @@ class SystemHealthServiceTest {
                 .thenReturn(Optional.empty());
 
         SystemHealthService.HealthSnapshot snapshot = new SystemHealthService(
-                dataSource, minioService, mqttMonitor, deviceStatusRepository)
+                dataSource, minioService, mqttMonitor, deviceStatusRepository,
+                firmwareReleaseService)
                 .snapshot();
 
         assertEquals("UP", snapshot.gateway().status());
@@ -58,7 +61,8 @@ class SystemHealthServiceTest {
                 .thenThrow(new IllegalStateException("database offline"));
 
         SystemHealthService.HealthSnapshot snapshot = new SystemHealthService(
-                dataSource, minioService, mqttMonitor, deviceStatusRepository)
+                dataSource, minioService, mqttMonitor, deviceStatusRepository,
+                firmwareReleaseService)
                 .snapshot();
 
         assertEquals("UP", snapshot.gateway().status());
@@ -81,7 +85,8 @@ class SystemHealthServiceTest {
                 .thenReturn(Optional.of(status));
 
         SystemHealthService.HealthSnapshot snapshot = new SystemHealthService(
-                dataSource, minioService, mqttMonitor, deviceStatusRepository)
+                dataSource, minioService, mqttMonitor, deviceStatusRepository,
+                firmwareReleaseService)
                 .snapshot();
 
         assertEquals("REPORTED", snapshot.device().batteryStatus());

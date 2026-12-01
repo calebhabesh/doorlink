@@ -24,6 +24,14 @@ public class DeviceStatus {
     private Integer batteryMillivolts;
     private LocalDateTime batteryReportedAt;
 
+    // Over-the-air updates, as last reported by the doorbell.
+    private LocalDateTime firmwareCheckedAt;
+    private Integer firmwareRolledBackVersion;
+    private String firmwareUpdateResult;
+    private String firmwareUpdateDetail;
+    private Integer firmwareUpdateVersion;
+    private LocalDateTime firmwareUpdateAt;
+
     protected DeviceStatus() {}
 
     public DeviceStatus(String deviceId) {
@@ -44,6 +52,28 @@ public class DeviceStatus {
         }
     }
 
+    /** The doorbell asked for the manifest; rolledBackVersion is 0 if none. */
+    public void recordFirmwareCheck(LocalDateTime checkedAt, Integer rolledBackVersion) {
+        if (lastSeen == null || checkedAt.isAfter(lastSeen)) lastSeen = checkedAt;
+        firmwareCheckedAt = checkedAt;
+        firmwareRolledBackVersion = rolledBackVersion != null && rolledBackVersion > 0
+                ? rolledBackVersion : null;
+    }
+
+    public void recordFirmwareReport(LocalDateTime reportedAt, String runningVersion,
+                                     Integer offeredVersion, String result,
+                                     String detail) {
+        if (lastSeen == null || reportedAt.isAfter(lastSeen)) lastSeen = reportedAt;
+        firmwareUpdateAt = reportedAt;
+        firmwareUpdateResult = result;
+        firmwareUpdateDetail = detail == null || detail.isBlank() ? null : detail;
+        firmwareUpdateVersion = offeredVersion;
+        if ("installed".equals(result)) {
+            firmwareVersion = runningVersion;
+            firmwareRolledBackVersion = null;
+        }
+    }
+
     public String getDeviceId() { return deviceId; }
     public LocalDateTime getLastSeen() { return lastSeen; }
     public String getFirmwareVersion() { return firmwareVersion; }
@@ -52,4 +82,10 @@ public class DeviceStatus {
     public Integer getWifiRssiDbm() { return wifiRssiDbm; }
     public Integer getBatteryMillivolts() { return batteryMillivolts; }
     public LocalDateTime getBatteryReportedAt() { return batteryReportedAt; }
+    public LocalDateTime getFirmwareCheckedAt() { return firmwareCheckedAt; }
+    public Integer getFirmwareRolledBackVersion() { return firmwareRolledBackVersion; }
+    public String getFirmwareUpdateResult() { return firmwareUpdateResult; }
+    public String getFirmwareUpdateDetail() { return firmwareUpdateDetail; }
+    public Integer getFirmwareUpdateVersion() { return firmwareUpdateVersion; }
+    public LocalDateTime getFirmwareUpdateAt() { return firmwareUpdateAt; }
 }

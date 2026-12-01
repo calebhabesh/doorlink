@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, BatteryMedium, Camera, Cpu, Database, HardDrive, Radio, Server } from 'lucide-react';
+import { Activity, BatteryMedium, Camera, Cpu, Database, Download, HardDrive, Radio, Server } from 'lucide-react';
 import BatteryHistoryChart, { type BatteryReadingPoint } from '../../../components/BatteryHistoryChart';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/dateFormat';
 
@@ -26,6 +26,20 @@ interface SystemHealthData {
     batteryReportedAt?: string | null;
     batteryStatus: 'NOT_REPORTED' | 'REPORTED';
   };
+  firmware?: FirmwareHealth;
+}
+
+interface FirmwareHealth {
+  runningVersion?: string | null;
+  publishedVersion?: number | null;
+  publishedBuiltAt?: string | null;
+  publishedCommit?: string | null;
+  lastCheckAt?: string | null;
+  rolledBackVersion?: number | null;
+  lastResult?: 'installed' | 'failed' | 'rolled_back' | null;
+  lastResultDetail?: string | null;
+  lastResultVersion?: number | null;
+  lastResultAt?: string | null;
 }
 
 interface ChargeCycle {
@@ -184,6 +198,7 @@ export default function SystemHealth() {
           </p>
         </div>
 
+        <FirmwareSection firmware={health?.firmware} />
         <BatterySection metrics={metrics} error={metricsError} />
         <PhotoDeliverySection metrics={metrics} error={metricsError} />
       </div>
@@ -221,6 +236,49 @@ function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: 
       </div>
       {children}
     </div>
+  );
+}
+
+function firmwareResultText(firmware: FirmwareHealth) {
+  const version = firmware.lastResultVersion ? ` v${firmware.lastResultVersion}` : '';
+  const detail = firmware.lastResultDetail ? ` (${firmware.lastResultDetail.replaceAll('_', ' ')})` : '';
+  switch (firmware.lastResult) {
+    case 'installed': return `Installed${version}`;
+    case 'failed': return `Failed${version}${detail}`;
+    case 'rolled_back': return `Rolled back${version}${detail}`;
+    default: return 'None reported';
+  }
+}
+
+function FirmwareSection({ firmware }: { firmware?: FirmwareHealth }) {
+  const running = firmware?.runningVersion ?? null;
+  const published = firmware?.publishedVersion ?? null;
+  let state = 'No release published';
+  if (published !== null && running === String(published)) state = 'Up to date';
+  else if (published !== null && firmware?.rolledBackVersion === published) state = `v${published} rolled back; publish a new version to retry`;
+  else if (published !== null) state = `v${published} waiting for the next press`;
+
+  return (
+    <SectionCard icon={<Download className="w-5 h-5 text-sky-400" />} title="Firmware Updates">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+        <Metric label="Running" value={running ?? 'Not reported'} />
+        <Metric
+          label="Published on gateway"
+          value={published !== null ? `v${published}` : 'None'}
+          detail={firmware?.publishedBuiltAt ? `Built ${formatDateTime(firmware.publishedBuiltAt)}${firmware.publishedCommit ? ` from ${firmware.publishedCommit.slice(0, 12)}` : ''}` : undefined}
+        />
+        <Metric label="Status" value={state} />
+        <Metric
+          label="Last update result"
+          value={firmware ? firmwareResultText(firmware) : 'None reported'}
+          detail={firmware?.lastResultAt ? formatDateTime(firmware.lastResultAt) : undefined}
+        />
+      </div>
+      <p className="text-xs text-zinc-500 mt-5 font-mono">
+        The doorbell checks for a newer signed image after each visitor session and installs it only when the battery reads at least 3.5 V. A new image must reach Wi-Fi and this gateway after restarting, or the doorbell returns to the previous one.
+        {firmware?.lastCheckAt ? ` Last check: ${formatDateTime(firmware.lastCheckAt)}.` : ' No update check has reached this gateway yet.'}
+      </p>
+    </SectionCard>
   );
 }
 

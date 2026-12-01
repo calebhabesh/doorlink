@@ -16,15 +16,18 @@ public class SystemHealthService {
     private final MinioService minioService;
     private final MqttConnectionMonitor mqttMonitor;
     private final DeviceStatusRepository deviceStatusRepository;
+    private final FirmwareReleaseService firmwareReleaseService;
 
     public SystemHealthService(DataSource dataSource,
                                MinioService minioService,
                                MqttConnectionMonitor mqttMonitor,
-                               DeviceStatusRepository deviceStatusRepository) {
+                               DeviceStatusRepository deviceStatusRepository,
+                               FirmwareReleaseService firmwareReleaseService) {
         this.dataSource = dataSource;
         this.minioService = minioService;
         this.mqttMonitor = mqttMonitor;
         this.deviceStatusRepository = deviceStatusRepository;
+        this.firmwareReleaseService = firmwareReleaseService;
     }
 
     public HealthSnapshot snapshot() {
@@ -35,10 +38,10 @@ public class SystemHealthService {
         MqttHealth mqtt = new MqttHealth(mqttMonitor.getStatus(),
                 mqttMonitor.getLastChangedAt());
         DeviceHealth device;
+        DeviceStatus status = null;
         try {
-            device = deviceStatusRepository.findTopByOrderByLastSeenDesc()
-                    .map(this::toHealth)
-                    .orElseGet(this::unknownDevice);
+            status = deviceStatusRepository.findTopByOrderByLastSeenDesc().orElse(null);
+            device = status == null ? unknownDevice() : toHealth(status);
         } catch (Exception ignored) {
             // Keep the gateway and other component results observable when
             // PostgreSQL is unavailable.
@@ -48,7 +51,27 @@ public class SystemHealthService {
         return new HealthSnapshot(Instant.now(),
                 new GatewayHealth("UP",
                         ManagementFactory.getRuntimeMXBean().getUptime() / 1000L),
-                database, storage, mqtt, device);
+                database, storage, mqtt, device, firmwareHealth(status));
+    }
+
+    private FirmwareHealth firmwareHealth(DeviceStatus status) {
+        FirmwareReleaseService.Release release = null;
+        try {
+            release = firmwareReleaseService.current().orElse(null);
+        } catch (Exception ignored) {
+            // A broken release directory must not hide the rest of the snapshot.
+        }
+        return new FirmwareHealth(
+                status == null ? null : status.getFirmwareVersion(),
+                release == null ? null : release.version(),
+                release == null ? null : release.builtAt(),
+                release == null ? null : release.commit(),
+                status == null ? null : status.getFirmwareCheckedAt(),
+                status == null ? null : status.getFirmwareRolledBackVersion(),
+                status == null ? null : status.getFirmwareUpdateResult(),
+                status == null ? null : status.getFirmwareUpdateDetail(),
+                status == null ? null : status.getFirmwareUpdateVersion(),
+                status == null ? null : status.getFirmwareUpdateAt());
     }
 
     private ComponentHealth checkDatabase() {
@@ -109,7 +132,19 @@ public class SystemHealthService {
     public record HealthSnapshot(Instant checkedAt, GatewayHealth gateway,
                                  ComponentHealth database,
                                  ComponentHealth storage, MqttHealth mqtt,
-                                 DeviceHealth device) {}
+                                 DeviceHealth device, FirmwareHealth firmware) {}
+
+    /**
+     * Over-the-air update state. runningVersion is what the doorbell last
+     * reported; publishedVersion is what this gateway currently offers.
+     */
+    public record FirmwareHealth(String runningVersion, Integer publishedVersion,
+                                 String publishedBuiltAt, String publishedCommit,
+                                 LocalDateTime lastCheckAt,
+                                 Integer rolledBackVersion,
+                                 String lastResult, String lastResultDetail,
+                                 Integer lastResultVersion,
+                                 LocalDateTime lastResultAt) {}
 
     public record GatewayHealth(String status, long uptimeSeconds) {}
     public record ComponentHealth(String status, String detail) {}

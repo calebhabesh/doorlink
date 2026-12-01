@@ -94,6 +94,14 @@ public class ApiKeyFilter extends OncePerRequestFilter {
                 && path.startsWith("/api/system/ptt/messages/")) {
             return true;
         }
+        if ("GET".equalsIgnoreCase(method)
+                && (path.equals("/api/firmware/manifest")
+                    || path.startsWith("/api/firmware/images/"))) {
+            return true;
+        }
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/firmware/report")) {
+            return true;
+        }
         return "GET".equalsIgnoreCase(method)
                 && path.startsWith("/api/events/media/");
     }

@@ -53,4 +53,23 @@ public class DeviceTelemetryService {
             }
         }
     }
+
+    @Transactional
+    public void recordFirmwareCheck(String deviceId, Integer rolledBackVersion) {
+        DeviceStatus status = deviceStatusRepository.findById(deviceId)
+                .orElseGet(() -> new DeviceStatus(deviceId));
+        status.recordFirmwareCheck(LocalDateTime.now(), rolledBackVersion);
+        deviceStatusRepository.save(status);
+    }
+
+    @Transactional
+    public void recordFirmwareReport(String deviceId, String runningVersion,
+                                     Integer offeredVersion, String result,
+                                     String detail) {
+        DeviceStatus status = deviceStatusRepository.findById(deviceId)
+                .orElseGet(() -> new DeviceStatus(deviceId));
+        status.recordFirmwareReport(LocalDateTime.now(), runningVersion,
+                offeredVersion, result, detail);
+        deviceStatusRepository.save(status);
+    }
 }
