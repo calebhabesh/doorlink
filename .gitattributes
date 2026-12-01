@@ -12,3 +12,6 @@ pcb/smart-doorbell/jlcpcb/rev-c/project.db -text
 pcb/smart-doorbell/production/Smart_Doorbell_Project_B*.csv whitespace=-trailing-space,cr-at-eol
 pcb/smart-doorbell/jlcpcb/production_files/*.csv whitespace=-trailing-space,cr-at-eol
 pcb/smart-doorbell/jlcpcb/rev-c/production_files/*.csv whitespace=-trailing-space,cr-at-eol
+
+# Raw firmware audio, embedded with EMBED_FILES.
+main/assets/*.pcm binary

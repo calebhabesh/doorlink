@@ -166,8 +166,8 @@ restart_playback:
         return err;
     }
 
-    if (playback_len > g_doorbell_chime_pcm_len) {
-        playback_len = g_doorbell_chime_pcm_len;
+    if (playback_len > doorbell_chime_pcm_len()) {
+        playback_len = doorbell_chime_pcm_len();
     }
     playback_len &= ~(size_t)3U;
     ESP_LOGI(TAG,
@@ -465,7 +465,7 @@ esp_err_t chime_player_play_sync(void)
         return ESP_OK;
     }
     return play_claimed_chime(pdMS_TO_TICKS(CHIME_BUS_ACQUIRE_TIMEOUT_MS),
-                              g_doorbell_chime_pcm_len,
+                              doorbell_chime_pcm_len(),
                               speaker_output_attenuation_db(),
                               speaker_output_ramp_ms(), true,
                               "local doorbell chime");
@@ -475,7 +475,7 @@ static void first_chime_play_task(void *pvParameters)
 {
     (void)pvParameters;
     (void)play_claimed_chime(pdMS_TO_TICKS(CHIME_BUS_ACQUIRE_TIMEOUT_MS),
-                             g_doorbell_chime_pcm_len,
+                             doorbell_chime_pcm_len(),
                              speaker_output_attenuation_db(),
                              speaker_output_ramp_ms(), true,
                              "local doorbell chime");
@@ -485,7 +485,7 @@ static void first_chime_play_task(void *pvParameters)
 static void repress_chime_play_task(void *pvParameters)
 {
     (void)pvParameters;
-    (void)play_claimed_chime(0, g_doorbell_chime_pcm_len,
+    (void)play_claimed_chime(0, doorbell_chime_pcm_len(),
                              speaker_output_attenuation_db(),
                              speaker_output_ramp_ms(), true,
                              "local repress chime");
