@@ -36,6 +36,8 @@ public:
     {
         battery_millivolts_.store(millivolts);
     }
+    /** This wake's battery reading, or 0 if it failed. */
+    std::uint32_t battery_millivolts() const { return battery_millivolts_.load(); }
     bool connected() const { return connected_.load(); }
 
 private:

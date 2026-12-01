@@ -19,6 +19,8 @@ public:
     esp_err_t initialize_safe_state() const;
     WakeReason wake_reason() const;
     [[noreturn]] void enter_deep_sleep(bool enable_pir_wake) const;
+    /** Puts loads in their safe state and resets into a newly installed image. */
+    [[noreturn]] void restart_for_update() const;
 
 private:
     static bool wait_for_stable_level(int pin, int target_level,

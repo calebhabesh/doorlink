@@ -1204,10 +1204,19 @@ void DoorbellController::handle_ptt_session()
             ESP_LOGW(kTag, "Session close was not acknowledged: %s",
                      esp_err_to_name(close_err));
         }
+        // Check for firmware only after a visitor session, with Wi-Fi still
+        // up. The install is bounded by its own deadline, and a button press
+        // during it is not handled.
+        if (ota_.check_and_install(connectivity_) == OtaService::CheckResult::Installed) {
+            (void)connectivity_.shutdown();
+            ring_fade_stop();
+            power_.restart_for_update();
+        }
     }
     (void)connectivity_.shutdown();
     ring_fade_stop();
     gpio_set_level(STATUS_LED_PIN, 0);
+    ota_.refuse_sleep_while_pending();
 
     set_state(DeviceState::WaitingForRelease);
     power_.enter_deep_sleep(kPirEventsEnabled);
@@ -1222,6 +1231,14 @@ void DoorbellController::handle_ptt_session()
     if (safe_err != ESP_OK) {
         ESP_LOGE(kTag, "Safe-state initialization failed: %s",
                  esp_err_to_name(safe_err));
+        sleep();
+    }
+
+    // The first boot after an update is a software reset, so it would look
+    // like a cold boot and go straight back to sleep. Confirm or reject the
+    // new image first; sleep() refuses to sleep on an unconfirmed one.
+    if (ota_.running_image_pending()) {
+        ota_.confirm_or_roll_back(connectivity_);
         sleep();
     }
 

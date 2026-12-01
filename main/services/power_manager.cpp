@@ -229,4 +229,14 @@ esp_err_t PowerManager::configure_rtc_input(int pin)
     __builtin_unreachable();
 }
 
+[[noreturn]] void PowerManager::restart_for_update() const
+{
+    ESP_LOGI(kTag, "Restarting into the updated firmware");
+    (void)camera_power_disable();
+    core_bringup_configure_safe_gpio_state(true);
+    gpio_set_level(STATUS_LED_PIN, 0);
+    gpio_set_level(BUTTON_LED_PIN, 0);
+    esp_restart();
+}
+
 }  // namespace doorbell

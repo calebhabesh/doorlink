@@ -99,16 +99,72 @@ Safe core-only build:
 idf.py build
 ```
 
-Production-controller build, isolated from the safe `sdkconfig`:
+Signed production release, built from a fresh `sdkconfig` and the committed
+defaults:
 
 ```bash
-idf.py -B build-production -D SDKCONFIG=sdkconfig.production \
+./scripts/firmware-release.sh build
+```
+
+Do not reuse an old `sdkconfig.production`: values already set in an existing
+sdkconfig override the defaults, so a pre-OTA file silently builds without
+rollback or signature checking. The release script deletes its build directory
+first and refuses to sign an image missing those options. For a quick unsigned
+compile check, use a fresh sdkconfig path as CI does:
+
+```bash
+idf.py -B build-ci -D SDKCONFIG=build-ci/sdkconfig \
   -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;config/firmware/sdkconfig.production.defaults' build
 ```
 
-Both configurations build with ESP-IDF 6.0.1. The hardened production image is
-approximately 1.56 MiB and leaves about 48% of the 3 MiB application partition
-free.
+Both configurations build with ESP-IDF 6.0.1. The production image is about
+1.63 MiB (padded and signed: 1,708,032 bytes) and leaves about 59% of a 4 MiB
+OTA slot free.
+
+## Over-the-air updates
+
+Flash layout (`partitions.csv`): nvs at 0x9000 (unchanged from the factory
+layout), otadata at 0xF000, phy_init at 0x11000, and two 4 MiB app slots,
+ota_0 at 0x20000 and ota_1 at 0x420000. PHY calibration lives in NVS, so the
+old phy_init offset does not matter.
+
+- **Version:** a plain integer in `version.txt`, embedded as the app version.
+  Pre-OTA builds report a git-describe string, which counts as 0.
+- **Authenticity:** `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT` with the RSA
+  scheme. `esp_ota_end()` accepts an image only if it carries a valid signature
+  from the key in the running app's own signature block. No eFuses are burned.
+  The private key stays on the Arch machine at
+  `~/.config/smart-doorbell/firmware-signing-key.pem`; the Pi only hosts files.
+  The gateway manifest is untrusted: the version is re-read from the signed
+  image before it is selected for boot.
+- **Check:** at the end of a visitor session, after the gateway session is
+  closed and while Wi-Fi is still up, the controller fetches
+  `/api/firmware/manifest`. It downloads only if the offer is newer, is not the
+  version it last rolled back from, has failed fewer than two times since the
+  last reset, fits the slot, and this wake's battery reading is at least
+  3.5 V. The erase, download, and verification share a 120-second deadline. A
+  button press during an install is not handled.
+- **Rollback:** the bootloader has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. The
+  first boot after an install is a software reset, so the controller checks for
+  `ESP_OTA_IMG_PENDING_VERIFY` before anything else. The self-test joins
+  Wi-Fi and needs the gateway to acknowledge an `installed` report. It then
+  marks the image valid, or marks it invalid and reboots into the previous one.
+  With `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`, a deep-sleep wake
+  reloads the last image without consulting otadata, so `sleep()` also refuses
+  to sleep on a pending image and rolls back instead. A crash or watchdog reset
+  before confirmation is a normal reset, and the bootloader rolls back.
+- **Limit:** rollback cannot rescue a confirmed image that later fails to arm
+  its button wake. USB only enumerates while the chip is awake, so keep
+  `PowerManager::enter_deep_sleep()` small and change it with care.
+- **Reporting:** the manifest request carries the running and rolled-back
+  versions, and installs and failures are posted to `/api/firmware/report`.
+  System Health shows both, with the published version.
+
+Publish a release for the doorbell to pick up at its next press:
+
+```bash
+./scripts/build-pi-production.sh --firmware-only --deploy
+```
 
 ## Validation status
 
@@ -136,6 +192,11 @@ Deep-sleep current remains unmeasured. The earlier fixed-duration visitor audio
 and stored PTT playback path passed hardware tests; release-driven capture and
 multi-press arbitration are implemented and build-tested but still require an
 instrumented board validation pass.
+
+The 2026-12-01 over-the-air update work (partition layout, rollback, signed
+images, gateway endpoints, and System Health reporting) is host-tested and
+build-verified only. It has not yet run on the doorbell; see
+`firmware-release-checklist.md` for the bench sequence.
 
 The 2026-08-23 pre-enclosure hardening pass added strict fragmented-MQTT
 assembly, HMAC-SHA256 command authentication and replay rejection, gateway-only

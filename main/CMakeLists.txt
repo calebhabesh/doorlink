@@ -1,5 +1,5 @@
 idf_component_register(SRCS "app_main.cpp" "doorbell_controller.cpp" "audio_bus.c" "speaker_output.c"
-                    "services/audio_service.cpp" "services/camera_service.cpp" "services/connectivity_manager.cpp" "services/intercom_protocol.cpp" "services/intercom_service.cpp" "services/power_manager.cpp"
+                    "services/audio_service.cpp" "services/camera_service.cpp" "services/connectivity_manager.cpp" "services/intercom_protocol.cpp" "services/intercom_service.cpp" "services/ota_service.cpp" "services/power_manager.cpp"
                     "wake_sleep_bringup.cpp" "wake_stub.c" "ring_fade.c"
                     "core_bringup.c" "battery_monitor.c" "battery_bringup.c" "battery_camera_upload_bringup.c"
                     "camera_capture.c" "camera_power.c" "camera_power_gate_bringup.c"
@@ -8,4 +8,4 @@ idf_component_register(SRCS "app_main.cpp" "doorbell_controller.cpp" "audio_bus.
                     "chime_player.c"
                     INCLUDE_DIRS "."
                     EMBED_FILES "assets/doorbell_chime.pcm"
-                    REQUIRES nvs_flash esp_wifi esp_http_client esp_driver_gpio esp_driver_i2s esp_driver_ledc esp_event esp_timer esp_psram spi_flash mbedtls esp_adc esp_app_format mqtt)
+                    REQUIRES app_update esp_partition nvs_flash esp_wifi esp_http_client esp_driver_gpio esp_driver_i2s esp_driver_ledc esp_event esp_timer esp_psram spi_flash mbedtls esp_adc esp_app_format mqtt)

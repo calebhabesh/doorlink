@@ -10,6 +10,7 @@ BUILDER="${DOORBELL_PI_BUILDER:-smart-doorbell-pi-builder}"
 
 build_gateway=true
 build_dashboard=true
+build_firmware=false
 deploy=false
 restart=false
 
@@ -22,6 +23,9 @@ Build Raspberry Pi runtime artifacts on the Arch development machine.
 Options:
   --gateway-only    Build only the Spring Boot gateway JAR
   --dashboard-only  Build only the ARM64 Next.js standalone server
+  --firmware-only   Build and sign the doorbell firmware and publish it for
+                    over-the-air updates (see scripts/firmware-release.sh);
+                    no service restart is needed
   --deploy          Transfer built artifacts to the Pi (does not restart services)
   --restart         Transfer artifacts and restart only the services that were built
   -h, --help        Show this help
@@ -41,6 +45,11 @@ while (( $# > 0 )); do
     --dashboard-only)
       build_gateway=false
       build_dashboard=true
+      ;;
+    --firmware-only)
+      build_gateway=false
+      build_dashboard=false
+      build_firmware=true
       ;;
     --deploy)
       deploy=true
@@ -129,6 +138,21 @@ if [[ "$build_dashboard" == true ]]; then
   fi
 fi
 
+if [[ "$build_firmware" == true ]]; then
+  echo "[firmware] Building and signing the doorbell firmware on Arch..."
+  "$ROOT_DIR/scripts/firmware-release.sh" build
+  firmware_source="${DOORBELL_FIRMWARE_OUTPUT_DIR:-$ROOT_DIR/dist/firmware}"
+  firmware_image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["file"])' \
+    "$firmware_source/manifest.json")"
+  [[ "$firmware_image" =~ ^smart-doorbell-[0-9]+\.bin$ ]] || {
+    echo "ERROR: unexpected firmware image name in manifest: $firmware_image" >&2
+    exit 1
+  }
+  rm -rf "$OUTPUT_DIR/firmware"
+  mkdir -p "$OUTPUT_DIR/firmware"
+  cp "$firmware_source/$firmware_image" "$firmware_source/manifest.json" "$OUTPUT_DIR/firmware/"
+fi
+
 git_revision="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || printf unknown)"
 if [[ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
   git_revision="${git_revision}-dirty"
@@ -170,6 +194,18 @@ deploy_component() {
   echo "Deployed $component release $release_id to $PI_HOST."
 }
 
+# The gateway reads manifest.json on every request, so publishing is an atomic
+# manifest swap after the image is in place; no restart is needed.
+deploy_firmware() {
+  local dest="$PI_ROOT/.pi-production/firmware"
+  local image="$firmware_image"
+  ssh "$PI_HOST" "mkdir -p '$dest'"
+  rsync --archive --compress "$OUTPUT_DIR/firmware/$image" "$PI_HOST:$dest/$image"
+  rsync --archive "$OUTPUT_DIR/firmware/manifest.json" "$PI_HOST:$dest/manifest.json.next"
+  ssh "$PI_HOST" "mv -f '$dest/manifest.json.next' '$dest/manifest.json' && find '$dest' -maxdepth 1 -name 'smart-doorbell-*.bin' ! -name '$image' -delete"
+  echo "Published firmware $image to $PI_HOST:$dest."
+}
+
 if [[ "$deploy" == true ]]; then
   for required_command in ssh rsync; do
     command -v "$required_command" >/dev/null 2>&1 || {
@@ -184,6 +220,9 @@ if [[ "$deploy" == true ]]; then
   fi
   if [[ "$build_dashboard" == true ]]; then
     deploy_component dashboard
+  fi
+  if [[ "$build_firmware" == true ]]; then
+    deploy_firmware
   fi
 fi
 
@@ -207,8 +246,10 @@ if [[ "$restart" == true ]]; then
     fi
     services+=(smart-doorbell-dashboard.service)
   fi
-  ssh -t "$PI_HOST" sudo systemctl restart "${services[@]}"
-  echo "Restarted ${services[*]} on $PI_HOST."
+  if (( ${#services[@]} > 0 )); then
+    ssh -t "$PI_HOST" sudo systemctl restart "${services[@]}"
+    echo "Restarted ${services[*]} on $PI_HOST."
+  fi
 elif [[ "$deploy" == true ]]; then
   echo "Artifacts deployed. Restart the affected service when ready, or use --restart next time."
 fi

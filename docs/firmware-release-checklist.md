@@ -39,10 +39,60 @@ cd gateway
 ./mvnw test
 
 cd ..
-source /home/ethioking/.espressif/v6.0.1/esp-idf/export.sh
-idf.py -B build-production -D SDKCONFIG=sdkconfig.production \
-  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;config/firmware/sdkconfig.production.defaults' build
+./scripts/firmware-release.sh build
 ```
+
+The release build refuses uncommitted changes, so the image on the device can
+always be traced to a commit. The device that was installed until 2026-12-01
+ran an uncommitted build; its exact flash contents are backed up outside git in
+`build-device-backup/2026-12-01/`.
+
+## Over-the-air releases
+
+1. Commit the change and raise `version.txt`. The doorbell installs only a
+   higher number, and never the version it last rolled back from.
+2. Deploy the gateway first if the firmware depends on gateway changes.
+3. Publish: `./scripts/build-pi-production.sh --firmware-only --deploy`.
+4. Press the doorbell. Updates install at the end of the session when the
+   battery reads at least 3.5 V. System Health's Firmware Updates section
+   shows the running version and the last result.
+5. Keep `~/.config/smart-doorbell/firmware-signing-key.pem` backed up. Images
+   signed by any other key are refused, and replacing the key requires a USB
+   flash.
+
+Bench-test images come from the same script with
+`DOORBELL_FIRMWARE_VERSION=N` and `DOORBELL_FIRMWARE_TEST=fail-self-test`,
+`corrupt`, or `wrong-key`. Publish them only during a bench test, then publish
+a real release over them.
+
+## One-time USB flash to the OTA layout
+
+The OTA-capable bootloader, partition table, and app must be installed once
+over USB. This needs the plug in the orientation that carries data, an awake
+window from one button press, and an untouched cable:
+
+```bash
+./scripts/firmware-release.sh build
+./scripts/firmware-release.sh flash-usb
+```
+
+`flash-usb` keeps NVS and erases otadata. If the link drops, rerun it: once
+esptool has the chip in download mode, the chip stays awake until reset.
+
+Bench sequence after that flash, all with the enclosure closed:
+
+1. Core flows on the new image: first press, photo, repress, held-button voice
+   message, homeowner reply, and return to sleep.
+2. N to N+1: publish version 2, press, and confirm the install, the restart,
+   the `installed` report, and a normal press on version 2.
+3. Rollback: publish a `fail-self-test` image as version 3, press, and confirm
+   the device returns to version 2, reports `rolled_back`, and does not fetch
+   version 3 again.
+4. Refusal: publish `corrupt` and `wrong-key` images under new version numbers
+   and confirm each is refused (`verify_failed`) and retried at most twice.
+5. Low battery: confirm an offer is skipped below 3.5 V (bench supply or a
+   partly discharged battery).
+6. Deep-sleep wakes after each case run the expected image.
 
 ## Rollout order
 
@@ -52,7 +102,8 @@ The hardened firmware deliberately rejects commands from an older gateway.
    `GATEWAY_API_KEY`.
 2. Deploy and restart the gateway first:
    `./scripts/build-pi-production.sh --gateway-only --restart`.
-3. Flash the production firmware and retain USB access for the first smoke run.
+3. Install the firmware: over the air for an OTA-capable device, or with
+   `./scripts/firmware-release.sh flash-usb` for the one-time layout change.
 4. Confirm a dashboard PTT start/cancel/reply round trip. The device log must
    show the MQTT subscription and normal playback, with no
    `unauthenticated intercom command` message for gateway-generated commands.

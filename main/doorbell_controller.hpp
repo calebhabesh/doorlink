@@ -10,6 +10,7 @@
 #include "services/audio_service.hpp"
 #include "services/connectivity_manager.hpp"
 #include "services/intercom_service.hpp"
+#include "services/ota_service.hpp"
 #include "services/power_manager.hpp"
 #include "controller_logic.hpp"
 #include "system_events.hpp"
@@ -90,6 +91,7 @@ private:
     ConnectivityManager connectivity_;
     IntercomService intercom_;
     PowerManager power_;
+    OtaService ota_;
 };
 
 }  // namespace doorbell

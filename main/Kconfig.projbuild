@@ -107,4 +107,13 @@ config SMART_DOORBELL_MIC_DIAGNOSTIC
         disabled, then reports per-slot sample range and average magnitude.
         Use USB power only while investigating the Rev C battery-start fault.
 
+config SMART_DOORBELL_OTA_TEST_FAIL_SELF_TEST
+    bool "Bench test only: fail the post-update self-test"
+    depends on SMART_DOORBELL_PRODUCTION_APP
+    default n
+    help
+        Build an image that always fails its self-test after an over-the-air
+        install, so the bootloader returns to the previous image. Use it only
+        to test rollback on the bench; never publish it as a real release.
+
 endmenu

@@ -11,6 +11,16 @@ CONFIG_SMART_DOORBELL_CAMERA_CONVERGENCE_FRAMES=0
 CONFIG_SMART_DOORBELL_REPRESS_HOLD_TO_TALK_MS=1200
 CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 
+# Over-the-air updates. The bootloader returns to the previous image if a new
+# one is not confirmed (rollback), and esp_ota_end() accepts only images signed
+# with the running app's RSA key. This burns no eFuses. Builds are unsigned;
+# scripts/firmware-release.sh signs them with a key kept outside the repo.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set
+
 # QXGA production-still candidate. A fixed 2 MiB receive buffer was required
 # for validated 2048x1536 captures; QSXGA remains deferred.
 # CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_AUTO is not set

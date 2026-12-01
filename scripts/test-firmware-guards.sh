@@ -24,3 +24,6 @@ run_test intercom_protocol_test \
 
 run_test controller_logic_test \
   "$repo_dir/tests/firmware/controller_logic_test.cpp"
+
+run_test ota_logic_test \
+  "$repo_dir/tests/firmware/ota_logic_test.cpp"

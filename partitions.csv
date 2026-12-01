@@ -1,5 +1,8 @@
-# Name,   Type, SubType, Offset,  Size, Flags
-# Note: if you have left the offset blank, each partition will start directly after the previous partition
-nvs,      data, nvs,     ,        0x6000,
-phy_init, data, phy,     ,        0x1000,
-factory,  app,  factory, ,        3M,
+# Name,   Type, SubType, Offset,   Size
+# Over-the-air updates write the idle ota_N slot. nvs keeps the offset it had
+# in the old factory layout. App slots must be 64 KB aligned.
+nvs,      data, nvs,     0x9000,   0x6000,
+otadata,  data, ota,     0xf000,   0x2000,
+phy_init, data, phy,     0x11000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  4M,
+ota_1,    app,  ota_1,   0x420000, 4M,
