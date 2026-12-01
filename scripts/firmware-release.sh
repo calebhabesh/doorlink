@@ -93,10 +93,16 @@ cmd_build() {
     *) die "unknown DOORBELL_FIRMWARE_TEST '$test_kind'" ;;
   esac
 
+  # Only the firmware's own inputs must be committed; unrelated dashboard or
+  # gateway work in progress does not change the image. main/config.h is
+  # gitignored and holds the secrets, so it never counts.
   revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-  dirty="$(git -C "$ROOT_DIR" status --porcelain)"
+  dirty="$(git -C "$ROOT_DIR" status --porcelain -- main CMakeLists.txt \
+    partitions.csv sdkconfig.defaults config/firmware version.txt dependencies.lock)"
   if [[ -n "$dirty" ]]; then
-    [[ "${DOORBELL_FIRMWARE_ALLOW_DIRTY:-0}" == 1 ]] || die "the working tree has uncommitted changes. Commit first so the image matches a commit, or set DOORBELL_FIRMWARE_ALLOW_DIRTY=1 for a bench test."
+    [[ "${DOORBELL_FIRMWARE_ALLOW_DIRTY:-0}" == 1 ]] || die "firmware sources have uncommitted changes:
+$dirty
+Commit first so the image matches a commit, or set DOORBELL_FIRMWARE_ALLOW_DIRTY=1 for a bench test."
     revision="${revision}-dirty"
   fi
 

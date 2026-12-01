@@ -42,10 +42,10 @@ cd ..
 ./scripts/firmware-release.sh build
 ```
 
-The release build refuses uncommitted changes, so the image on the device can
-always be traced to a commit. The device that was installed until 2026-12-01
-ran an uncommitted build; its exact flash contents are backed up outside git in
-`build-device-backup/2026-12-01/`.
+The release build refuses uncommitted changes to firmware sources, so the
+image on the device can always be traced to a commit. The device that was
+installed until 2026-12-01 ran an uncommitted build; its exact flash contents
+are backed up outside git in `build-device-backup/2026-12-01/`.
 
 ## Over-the-air releases
 
