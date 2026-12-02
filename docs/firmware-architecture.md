@@ -210,6 +210,9 @@ enclosure closed, following the sequence in `firmware-release-checklist.md`:
   3.8 V. Host tests cover it.
 
 Test images used versions 2 to 5, so the first real release is version 6.
+Version 6 installed over the air on 2026-12-02 and confirmed itself after the
+restart; version 7, which adds gateway-selected camera profiles, followed the
+same day.
 In the same run the status LED went out at the session end the doorbell had
 reported. The gateway received each close within about 0.2 s of that time.
 

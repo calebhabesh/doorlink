@@ -18,9 +18,31 @@ Recorded at my door on 2026-10-24: phone video of the doorbell beside a screen r
 
 ## Prototype Status
 
-The assembled Rev C board is mounted at my door on battery power and in daily use. Each button press wakes the board from deep sleep, captures a QXGA image, uploads it over Wi-Fi, updates the dashboard, sends notifications, and returns to deep sleep. From 2026-09-14 to 2026-10-27, excluding the demo recording on 2026-10-24, the gateway stored a photo for all 35 visitor presses, with a median of 2.9 s from the press alert reaching the gateway to the photo being stored. The single-cell battery has not been charged since installation: over the first four weeks and 97 presses it fell from roughly 78% to 46%, which projects to an average draw under 1 mA and about 12 weeks per charge. That is an estimate from an approximate starting reading and voltage-based percentages, not a measured current or an observed full-charge runtime. The microphone, speaker, and stored voice-reply path have been exercised on hardware. This is a working prototype, not a qualified outdoor product.
+The assembled Rev C board is mounted at my door on battery power and in daily use. Each button press wakes the board from deep sleep, captures a QXGA image, uploads it over Wi-Fi, updates the dashboard, sends notifications, and returns to deep sleep. From 2026-09-14 to 2026-10-27, excluding the demo recording on 2026-10-24, the gateway stored a photo for all 35 visitor presses, with a median of 2.9 s from the press alert reaching the gateway to the photo being stored. The microphone, speaker, and stored voice-reply path have been exercised on hardware. This is a working prototype, not a qualified outdoor product.
+
+Battery life is still being measured. The single-cell battery went from installation in mid-September to 2026-12-01 without a charge; its last reading before that charge was 3.55 V on 2026-11-29. An earlier projection of about 12 weeks per charge, at an average draw under 1 mA, came from the first four weeks and 97 presses, over which the battery fell from roughly 78% to 46%. That figure is a projection from an approximate starting reading and voltage-based percentages, not a measured current or an observed runtime. The gateway now stores a battery reading on every press, and the first fully observed cycle began on 2026-12-02 after a full charge. A measured runtime will replace the projection when that cycle ends.
 
 This is my first PCB layout and my first time hand-soldering surface-mount parts, including the ESP32-S3 module and ICS-43434 microphone. It took three revisions to get here: some scope creep, plus a few dumb mistakes that waited until after I ordered the boards to announce themselves.
+
+## Upgrades With the Enclosure Closed
+
+The enclosure has stayed closed since the doorbell went up. Firmware now updates over Wi-Fi, and the photo and voice cleanup run on the Pi, which keeps each original and stores a cleaned copy for the dashboard. Both cleanups are plain Java in the gateway, with no native libraries. The gateway measured the figures below on the Pi in December 2026.
+
+### Firmware Updates Over Wi-Fi
+
+The doorbell checks for a new release at the end of a visit. Images are signed with an RSA-3072 key that stays on my development machine; the Pi only hosts them, and the doorbell rejects any image without a valid signature. Two app slots give automatic rollback: a new image is kept only after a self-test that reaches the gateway. Updates are skipped below 3.5 V. A bench run on 2026-12-01 covered an install, a rollback after a failed self-test, a corrupted image, and an image signed with another key. Versions 6 and 7 then installed over Wi-Fi on 2026-12-02. See [over-the-air updates](docs/firmware-architecture.md#over-the-air-updates).
+
+### Photo Cleanup
+
+The OV5640 adds faint vertical column stripes and grain to every photo. The gateway estimates and subtracts each column's brightness offset, then removes speckle, grain, and colour noise. Across the 42 measurable photos on the Pi, the median stripe strength fell from 2.75 to 0.23, a median of 7.5% left; the worst photo kept 50%. Stripe strength measures brightness offsets that repeat down each column, so dark vertical edges and text in the scene count too, and the after figures overstate what is left. Cleaning takes about a minute per photo on the Pi 4, in the background. Very wide bands are only partly removed, dark areas can look slightly smooth, and motion blur is untouched.
+
+### Shorter Exposure
+
+Visitors move, so long exposures blur faces. Firmware 7 lets the gateway choose the camera's exposure profile: the doorbell fetches it at the end of each visit and uses it on the next, without a reflash. A 13-press test at the door compared five profiles under the hallway's constant light. The chosen profile caps the exposure at 33 ms, against about 100 ms before, and lets the gain rise to about 6x instead of 2x, for about the same brightness. None of its 3 test photos had a blurred face, against 2 of 6 at 50 ms. The higher gain roughly triples the stripes before cleaning (a median of 7.6 against 2.4 on earlier 2x photos), and the cleaned copies keep a little more of them (0.41 against 0.20). The test was small and the visitor mostly stood still, so it shows the trade-off rather than a blur rate.
+
+### Voice Message Cleanup
+
+Recordings from the hallway come in quiet, hissy, and echoey. The gateway filters out rumble, reduces noise and the hallway's echo with spectral suppression tuned to its reverberation time of about 1 s, fades out the click of the button being released, and levels speech to a consistent loudness. Speech level is measured over the speaking parts of each clip and noise over its quietest parts. Across 11 hallway recordings, the median speech level rose from -37.2 to -21.7 dBFS and the median speech-to-noise ratio from 16.2 to 24.2 dB. Echo after words is 2.6 to 3.9 dB quieter than without the echo stage. Each clip takes 0.2 to 1 s on the Pi. A steady tone near 2.5 kHz remains in every recording.
 
 ## How It Fits Together
 
