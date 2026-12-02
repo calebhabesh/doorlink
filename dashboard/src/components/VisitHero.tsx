@@ -103,7 +103,7 @@ function OpenLink({ href }: { href: string }) {
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col items-center gap-1 text-center">
       <dt className="text-xs text-[#8b8b94]">{label}</dt>
       <dd className="truncate text-[15px] font-semibold tabular-nums text-zinc-100">{children}</dd>
     </div>
@@ -112,7 +112,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * Phones: when the visit started, its duration, and whether anyone
- * replied, in three columns lined up like the Today card's counts, under a
+ * replied, centred in three even columns like the header readout, under a
  * hairline and straight on the card rather than in a box of their own.
  */
 function VisitFacts({ session, live }: { session: VisitorSession; live: boolean }) {
