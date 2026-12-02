@@ -1,6 +1,8 @@
 export interface VisitorRecording {
   recordingId: string;
   audioKey: string;
+  /** Cleaned copy of audioKey (noise reduced and leveled); null until ready. */
+  cleanAudioKey?: string | null;
   durationMs: number | null;
   createdAt: string;
 }
@@ -68,6 +70,16 @@ export function markImageKeyCached(key: string | null | undefined): void {
   }
 }
 
+/** The longer list wins; a cleaned copy already known is never dropped by an older update. */
+function mergeRecordings(existing: VisitorRecording[], incoming: VisitorRecording[] | undefined) {
+  const chosen = incoming && incoming.length >= existing.length ? incoming : existing;
+  const known = new Map(existing.map((recording) => [recording.recordingId, recording.cleanAudioKey]));
+  return chosen.map((recording) => ({
+    ...recording,
+    cleanAudioKey: recording.cleanAudioKey ?? known.get(recording.recordingId) ?? null,
+  }));
+}
+
 /**
  * Merge an incoming session record into an existing session record safely.
  * Key invariants:
@@ -106,9 +118,7 @@ export function mergeSession(existing: VisitorSession, incoming: VisitorSession)
         imageKey,
         cleanImageKey,
         state,
-        recordings: (p.recordings && p.recordings.length >= prev.recordings.length)
-          ? p.recordings
-          : prev.recordings,
+        recordings: mergeRecordings(prev.recordings, p.recordings),
       });
     }
   }

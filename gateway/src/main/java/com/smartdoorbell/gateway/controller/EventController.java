@@ -16,6 +16,8 @@ import com.smartdoorbell.gateway.service.VisitorSessionService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
 import com.smartdoorbell.gateway.service.photo.PhotoCleanedEvent;
 import com.smartdoorbell.gateway.service.photo.PhotoCleanupService;
+import com.smartdoorbell.gateway.service.voice.VoiceCleanedEvent;
+import com.smartdoorbell.gateway.service.voice.VoiceCleanupService;
 import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -59,6 +61,7 @@ public class EventController {
     private final ObjectMapper objectMapper;
     private final HouseholdAuthService householdAuthService;
     private final PhotoCleanupService photoCleanupService;
+    private final VoiceCleanupService voiceCleanupService;
     private final List<AuthenticatedEmitter> emitters = new CopyOnWriteArrayList<>();
 
     @Value("${mqtt.topic.events:doorbell/events}")
@@ -85,7 +88,8 @@ public class EventController {
                            DeviceTelemetryService deviceTelemetryService,
                            VisitorSessionService visitorSessionService,
                            HouseholdAuthService householdAuthService,
-                           PhotoCleanupService photoCleanupService) {
+                           PhotoCleanupService photoCleanupService,
+                           VoiceCleanupService voiceCleanupService) {
         this.minioService = minioService;
         this.eventRepository = eventRepository;
         this.sessionRepository = sessionRepository;
@@ -96,6 +100,7 @@ public class EventController {
         this.visitorSessionService = visitorSessionService;
         this.householdAuthService = householdAuthService;
         this.photoCleanupService = photoCleanupService;
+        this.voiceCleanupService = voiceCleanupService;
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
         this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -180,6 +185,7 @@ public class EventController {
             }
 
             String audioKey = event.getAudioKey();
+            VisitorRecording storedRecording = null;
             if (audio != null && !audio.isEmpty()) {
                 Integer durationMs = inspectVisitorWav(audio);
                 if (durationMs == null || durationMs < 1000 || durationMs > 15000) {
@@ -199,10 +205,10 @@ public class EventController {
                     audioKey = existingRecording.get().getAudioKey();
                 } else {
                     audioKey = minioService.uploadFile(audio, recordingId);
-                    VisitorRecording recording = recordingRepository.save(
+                    storedRecording = recordingRepository.save(
                             new VisitorRecording(recordingId, event, audioKey,
                                     durationMs, now));
-                    event.addVisitorRecording(recording);
+                    event.addVisitorRecording(storedRecording);
                 }
                 // Preserve the legacy field while old clients are being rolled out.
                 event.setAudioKey(audioKey);
@@ -217,6 +223,9 @@ public class EventController {
             
             if (storedNewImage) {
                 photoCleanupService.submit(savedEvent.getId());
+            }
+            if (storedRecording != null) {
+                voiceCleanupService.submit(storedRecording.getId());
             }
             String payload = objectMapper.writeValueAsString(savedEvent);
             broadcastDoorbellEvent(payload);
@@ -617,6 +626,12 @@ public class EventController {
     @EventListener
     public void onPhotoCleaned(PhotoCleanedEvent cleaned) {
         eventRepository.findSessionByEventId(cleaned.eventId())
+                .ifPresent(this::publishSessionUpdate);
+    }
+
+    @EventListener
+    public void onVoiceCleaned(VoiceCleanedEvent cleaned) {
+        recordingRepository.findSessionByRecordingId(cleaned.recordingId())
                 .ifPresent(this::publishSessionUpdate);
     }
 

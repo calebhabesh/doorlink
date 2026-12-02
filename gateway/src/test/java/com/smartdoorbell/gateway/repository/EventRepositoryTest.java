@@ -107,6 +107,55 @@ public class EventRepositoryTest {
     }
 
     @Test
+    public void voiceCleanupSurvivesASaveOfAnOlderCopyOfThePress() {
+        Event press = new Event("voice-press-1", LocalDateTime.now(), "DOORBELL_PRESS",
+                Event.PENDING_IMAGE_KEY, null);
+        VisitorRecording recording = new VisitorRecording("voice-press-1-visitor", press,
+                "voice-press-1-visitor.wav", 4000, LocalDateTime.now());
+        press.addVisitorRecording(recording);
+        press = eventRepository.saveAndFlush(press);
+        Long recordingId = press.getVisitorRecordings().get(0).getId();
+
+        recordingRepository.recordVoiceCleanup(recordingId, "voice-press-1-visitor-clean-v1.wav",
+                -51.5f, -56.0f, -25.2f, -20.0f, 1);
+        press.completePress(4000);
+        eventRepository.saveAndFlush(press);
+        entityManager.clear();
+
+        VisitorRecording reloaded = recordingRepository.findById(recordingId).orElseThrow();
+        assertEquals("voice-press-1-visitor-clean-v1.wav", reloaded.getCleanAudioKey());
+        assertEquals(1, reloaded.getVoiceCleanupVersion());
+        assertEquals(-51.5f, reloaded.getNoiseBeforeDb());
+        assertEquals(-56.0f, reloaded.getNoiseAfterDb());
+        assertEquals(-25.2f, reloaded.getSpeechBeforeDb());
+        assertEquals(-20.0f, reloaded.getSpeechAfterDb());
+    }
+
+    @Test
+    public void onlyRecordingsNotCleanedByTheCurrentFilterAwaitVoiceCleanup() {
+        LocalDateTime now = LocalDateTime.now();
+        Event press = new Event("voice-wait-1", now, "DOORBELL_PRESS",
+                Event.PENDING_IMAGE_KEY, null);
+        VisitorRecording waiting = new VisitorRecording("voice-wait-1-visitor", press,
+                "voice-wait-1-visitor.wav", 2000, now);
+        VisitorRecording cleaned = new VisitorRecording("voice-wait-1-second", press,
+                "voice-wait-1-second.wav", 2000, now.minusMinutes(1));
+        VisitorRecording olderFilter = new VisitorRecording("voice-wait-1-third", press,
+                "voice-wait-1-third.wav", 2000, now.minusMinutes(2));
+        press.addVisitorRecording(waiting);
+        press.addVisitorRecording(cleaned);
+        press.addVisitorRecording(olderFilter);
+        eventRepository.saveAndFlush(press);
+        recordingRepository.recordVoiceCleanup(cleaned.getId(), "voice-wait-1-second-clean-v2.wav",
+                null, null, null, null, 2);
+        recordingRepository.recordVoiceCleanup(olderFilter.getId(),
+                "voice-wait-1-third-clean-v1.wav", null, null, null, null, 1);
+
+        assertEquals(java.util.List.of(waiting.getId(), olderFilter.getId()),
+                recordingRepository.findIdsAwaitingVoiceCleanup(2));
+    }
+
+    @Test
     public void testOrderedPressesAndRecordingBelongToOneSession() {
         LocalDateTime startedAt = LocalDateTime.now();
         VisitorSession session = sessionRepository.save(

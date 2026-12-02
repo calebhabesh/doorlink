@@ -11,6 +11,8 @@ import com.smartdoorbell.gateway.service.MinioService;
 import com.smartdoorbell.gateway.service.VisitorSessionService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
 import com.smartdoorbell.gateway.service.photo.PhotoCleanupService;
+import com.smartdoorbell.gateway.service.voice.VoiceCleanupService;
+import com.smartdoorbell.gateway.entity.VisitorRecording;
 import com.smartdoorbell.gateway.entity.VisitorSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
@@ -78,6 +81,9 @@ public class EventControllerTest {
     @MockBean
     private PhotoCleanupService photoCleanupService;
 
+    @MockBean
+    private VoiceCleanupService voiceCleanupService;
+
     @BeforeEach
     void persistSessions() {
         when(visitorSessionRepository.save(any(VisitorSession.class)))
@@ -107,6 +113,11 @@ public class EventControllerTest {
                 "0123456789abcdef0123456789abcdef-visitor"))
                 .thenReturn("random-uuid.wav");
         when(eventRepository.save(any())).thenReturn(new Event());
+        when(visitorRecordingRepository.save(any())).thenAnswer(invocation -> {
+            VisitorRecording saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 11L);
+            return saved;
+        });
 
         mockMvc.perform(multipart("/api/events")
                 .file(imageFile)
@@ -125,6 +136,7 @@ public class EventControllerTest {
         verify(photoCleanupService).submit(any());
         verify(minioService).uploadFile(audioFile,
                 "0123456789abcdef0123456789abcdef-visitor");
+        verify(voiceCleanupService).submit(11L);
         verify(mqttGateway).sendToMqtt(anyString(), eq("doorbell/events"));
         verify(eventAlertService).completeUpload(
                 "0123456789abcdef0123456789abcdef", "DOORBELL_PRESS");

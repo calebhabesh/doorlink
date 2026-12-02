@@ -160,7 +160,7 @@ export default function ConversationThread({
               </span>
               <div className="flex min-w-0 flex-col gap-1.5">
                 <WaveformPlayer
-                  src={`${MEDIA_BASE_URL}/${item.recording.audioKey}`}
+                  src={`${MEDIA_BASE_URL}/${item.recording.cleanAudioKey || item.recording.audioKey}`}
                   durationMs={item.recording.durationMs}
                   label={`visitor message ${item.index}`}
                   tone="visitor"

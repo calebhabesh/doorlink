@@ -115,7 +115,7 @@ public class VisitorSessionService {
             recordings = List.of(new RecordingView(
                     (event.getEventId() == null ? "legacy-" + event.getId() : event.getEventId())
                             + "-visitor",
-                    event.getAudioKey(), null, event.getTimestamp()));
+                    event.getAudioKey(), null, null, event.getTimestamp()));
         }
         Integer recordingDurationMs = recordings.stream().map(RecordingView::durationMs)
                 .filter(value -> value != null).max(Integer::compareTo).orElse(null);
@@ -136,7 +136,8 @@ public class VisitorSessionService {
 
     private RecordingView recordingView(VisitorRecording recording) {
         return new RecordingView(recording.getRecordingId(), recording.getAudioKey(),
-                recording.getDurationMs(), recording.getCreatedAt());
+                recording.getCleanAudioKey(), recording.getDurationMs(),
+                recording.getCreatedAt());
     }
 
     private static int legacyPressNumber(Event event) {
@@ -170,7 +171,8 @@ public class VisitorSessionService {
                             String eventType, String state, String imageKey,
                             String cleanImageKey, List<RecordingView> recordings) {}
 
-    public record RecordingView(String recordingId, String audioKey,
+    /** cleanAudioKey is the cleaned copy (service.voice), null until it is ready. */
+    public record RecordingView(String recordingId, String audioKey, String cleanAudioKey,
                                 Integer durationMs, LocalDateTime createdAt) {}
 
     public record ReplyView(String messageId, String sender, String audioKey,

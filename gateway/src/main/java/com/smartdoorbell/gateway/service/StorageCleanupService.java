@@ -57,9 +57,14 @@ public class StorageCleanupService {
             if (event.getAudioKey() != null) {
                 minioService.deleteFile(event.getAudioKey());
             }
-            event.getVisitorRecordings().stream()
-                    .filter(recording -> !recording.getAudioKey().equals(event.getAudioKey()))
-                    .forEach(recording -> minioService.deleteFile(recording.getAudioKey()));
+            event.getVisitorRecordings().forEach(recording -> {
+                if (!recording.getAudioKey().equals(event.getAudioKey())) {
+                    minioService.deleteFile(recording.getAudioKey());
+                }
+                if (recording.getCleanAudioKey() != null) {
+                    minioService.deleteFile(recording.getCleanAudioKey());
+                }
+            });
             event.getIntercomMessages().forEach(message ->
                     minioService.deleteFile(message.getAudioKey()));
         }
