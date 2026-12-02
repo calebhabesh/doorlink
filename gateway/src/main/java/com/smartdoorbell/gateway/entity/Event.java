@@ -48,6 +48,19 @@ public class Event {
     @Column(insertable = false, updatable = false)
     private Integer photoCleanupVersion;
 
+    /*
+     * Camera settings the photo was taken with, reported by firmware 7 and
+     * later (null for older uploads): the profile number from CameraProfile,
+     * and the exposure in sensor lines and gain (16 = 1.0x) read from the
+     * OV5640 right after the photo's frame.
+     */
+    private Integer cameraProfile;
+
+    private Integer exposureLines;
+
+    @Column(name = "sensor_gain_x16")
+    private Integer sensorGainX16;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "visitor_session_id")
     @JsonIgnore
@@ -101,6 +114,9 @@ public class Event {
     public Float getStripeBefore() { return stripeBefore; }
     public Float getStripeAfter() { return stripeAfter; }
     public Integer getPhotoCleanupVersion() { return photoCleanupVersion; }
+    public Integer getCameraProfile() { return cameraProfile; }
+    public Integer getExposureLines() { return exposureLines; }
+    public Integer getSensorGainX16() { return sensorGainX16; }
     public List<IntercomMessage> getIntercomMessages() { return intercomMessages; }
     public VisitorSession getSession() { return session; }
     public Integer getPressNumber() { return pressNumber; }
@@ -116,6 +132,12 @@ public class Event {
     public void markTriggered() { this.lifecycleState = "PHOTO_PENDING"; }
     public void setImageKey(String imageKey) { this.imageKey = imageKey; }
     public void setAudioKey(String audioKey) { this.audioKey = audioKey; }
+    public void recordCameraSettings(Integer profile, Integer exposureLines,
+                                     Integer sensorGainX16) {
+        this.cameraProfile = profile;
+        this.exposureLines = exposureLines;
+        this.sensorGainX16 = sensorGainX16;
+    }
     public void addVisitorRecording(VisitorRecording recording) {
         if (recording != null && visitorRecordings.stream().noneMatch(existing ->
                 existing.getRecordingId().equals(recording.getRecordingId()))) {

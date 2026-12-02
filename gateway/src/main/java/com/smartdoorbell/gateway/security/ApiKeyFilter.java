@@ -102,6 +102,16 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/firmware/report")) {
             return true;
         }
+        if ("GET".equalsIgnoreCase(method) && path.equals("/api/camera/settings")) {
+            return true;
+        }
+        // Choosing a camera profile with the device key lets it be switched
+        // from curl. It is no more than the key can already do: it can post
+        // visits, and the doorbell checks every value it is given.
+        if (("GET".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method))
+                && path.equals("/api/camera/profile")) {
+            return true;
+        }
         return "GET".equalsIgnoreCase(method)
                 && path.startsWith("/api/events/media/");
     }

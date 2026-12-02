@@ -352,4 +352,59 @@ public class EventControllerTest {
                 .andExpect(status().isUnauthorized());
         assertNull(closed.getDeviceEndsAt());
     }
+
+    private Event uploadPhoto(String... cameraParams) throws Exception {
+        String eventId = "fedcba9876543210fedcba9876543210";
+        MockMultipartFile imageFile = new MockMultipartFile(
+                "image", "test.jpg", "image/jpeg", "jpeg".getBytes());
+        when(minioService.uploadFile(any(), eq(eventId + "-image")))
+                .thenReturn(eventId + "-image.jpg");
+        when(eventRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var request = multipart("/api/events")
+                .file(imageFile)
+                .param("eventType", "DOORBELL_PRESS")
+                .param("eventId", eventId)
+                .param("firmwareVersion", "7")
+                .header("X-API-Key", "test-api-key");
+        for (int i = 0; i + 1 < cameraParams.length; i += 2) {
+            request.param(cameraParams[i], cameraParams[i + 1]);
+        }
+        mockMvc.perform(request).andExpect(status().isOk());
+
+        ArgumentCaptor<Event> saved = ArgumentCaptor.forClass(Event.class);
+        verify(eventRepository, atLeastOnce()).save(saved.capture());
+        return saved.getValue();
+    }
+
+    @Test
+    public void testPhotoUploadStoresTheCameraSettingsItWasTakenWith() throws Exception {
+        Event event = uploadPhoto("cameraProfile", "2", "exposureLines", "438",
+                "sensorGainX16", "77");
+
+        assertEquals(2, event.getCameraProfile());
+        assertEquals(438, event.getExposureLines());
+        assertEquals(77, event.getSensorGainX16());
+    }
+
+    @Test
+    public void testFirmware6UploadWithoutCameraSettingsIsStillAccepted() throws Exception {
+        Event event = uploadPhoto();
+
+        assertEquals("fedcba9876543210fedcba9876543210-image.jpg", event.getImageKey());
+        assertNull(event.getCameraProfile());
+        assertNull(event.getExposureLines());
+        assertNull(event.getSensorGainX16());
+        verify(photoCleanupService).submit(any());
+    }
+
+    @Test
+    public void testOutOfRangeCameraSettingsAreDroppedNotRejected() throws Exception {
+        Event event = uploadPhoto("cameraProfile", "300", "exposureLines", "0",
+                "sensorGainX16", "4");
+
+        assertNull(event.getCameraProfile());
+        assertNull(event.getExposureLines());
+        assertNull(event.getSensorGainX16());
+    }
 }

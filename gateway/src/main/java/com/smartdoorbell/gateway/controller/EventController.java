@@ -114,7 +114,11 @@ public class EventController {
             @RequestParam(value = "deviceId", required = false) String deviceId,
             @RequestParam(value = "firmwareVersion", required = false) String firmwareVersion,
             @RequestParam(value = "wifiRssiDbm", required = false) Integer wifiRssiDbm,
-            @RequestParam(value = "batteryMillivolts", required = false) Integer batteryMillivolts) {
+            @RequestParam(value = "batteryMillivolts", required = false) Integer batteryMillivolts,
+            // Firmware 7 and later; older uploads omit them.
+            @RequestParam(value = "cameraProfile", required = false) Integer cameraProfile,
+            @RequestParam(value = "exposureLines", required = false) Integer exposureLines,
+            @RequestParam(value = "sensorGainX16", required = false) Integer sensorGainX16) {
         eventId = normalize(eventId);
         String pressId = normalize(requestedPressId);
         if (pressId == null) pressId = eventId;
@@ -169,6 +173,9 @@ public class EventController {
                 imageKey = minioService.uploadFile(image,
                         pressId == null ? null : pressId + "-image");
                 event.setImageKey(imageKey);
+                event.recordCameraSettings(inRange(cameraProfile, 0, 255),
+                        inRange(exposureLines, 1, 0xffff),
+                        inRange(sensorGainX16, 16, 0x3ff));
                 storedNewImage = true;
             }
 
@@ -358,6 +365,10 @@ public class EventController {
     private static Integer sanitizeRssi(Integer wifiRssiDbm) {
         return wifiRssiDbm != null && wifiRssiDbm >= -127 && wifiRssiDbm <= 0
                 ? wifiRssiDbm : null;
+    }
+
+    private static Integer inRange(Integer value, int min, int max) {
+        return value != null && value >= min && value <= max ? value : null;
     }
 
     private static Integer sanitizeBatteryMillivolts(Integer batteryMillivolts) {
