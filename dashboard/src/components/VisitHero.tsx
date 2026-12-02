@@ -131,7 +131,7 @@ export default function VisitHero({
 
   return (
     <article className="overflow-hidden rounded-[22px] border border-[#232327] bg-[#0c0c0e] xl:rounded-3xl">
-      <div className="relative aspect-[4/3] w-full bg-zinc-900 xl:aspect-auto xl:h-[clamp(300px,calc(100vh-560px),460px)]">
+      <div className="relative aspect-[4/3] w-full bg-zinc-900 xl:aspect-[16/10]">
         {photo
           ? (
             <VisitorPhoto

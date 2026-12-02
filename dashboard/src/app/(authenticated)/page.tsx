@@ -15,7 +15,7 @@ import { useNow } from '../../lib/useNow';
 function EmptyHero({ loading, error }: { loading: boolean; error: string | null }) {
   return (
     <article className="overflow-hidden rounded-[22px] border border-[#232327] bg-[#0c0c0e] xl:rounded-3xl">
-      <div className="relative grid aspect-[4/3] place-items-center bg-zinc-900 px-6 text-center xl:aspect-auto xl:h-[clamp(300px,calc(100vh-560px),460px)]">
+      <div className="relative grid aspect-[4/3] place-items-center bg-zinc-900 px-6 text-center xl:aspect-[16/10]">
         <div>
           <Camera aria-hidden="true" className={`mx-auto mb-3 h-9 w-9 text-zinc-500 ${loading ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
           <p className="text-lg font-semibold text-zinc-200">
@@ -66,7 +66,8 @@ export default function Home() {
 
   return (
     <div className="flex flex-wrap items-start gap-4 xl:gap-6">
-      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 xl:gap-6">
+      {/* Desktop: the column's width follows the window height, so the 16:10 photo shrinks as a whole and the Conversation card stays in view. */}
+      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 xl:gap-6 xl:max-w-[clamp(480px,calc((100vh-500px)*1.6),1152px)]">
         <VisitHero session={session} now={now} isLatest={isLatest} photoKey={photoKey} onPhotoChange={showPhoto} openHref={visitHref(session)} />
 
         {/* Phones read the conversation on the visit page. */}
