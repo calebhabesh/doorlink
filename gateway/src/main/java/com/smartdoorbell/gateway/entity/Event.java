@@ -32,7 +32,9 @@ public class Event {
     /*
      * Written only by EventRepository.recordPhotoCleanup, never by saving the
      * entity, so a request still holding an older copy of this press cannot
-     * erase them. Equal to imageKey when the photo needed no cleanup.
+     * erase them. cleanImageKey equals imageKey when the photo needed no
+     * cleanup; photoCleanupVersion is the filter version that made it (null
+     * for the first, stripes-only version).
      */
     @Column(insertable = false, updatable = false)
     private String cleanImageKey;
@@ -42,6 +44,9 @@ public class Event {
 
     @Column(insertable = false, updatable = false)
     private Float stripeAfter;
+
+    @Column(insertable = false, updatable = false)
+    private Integer photoCleanupVersion;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "visitor_session_id")
@@ -95,6 +100,7 @@ public class Event {
     public String getCleanImageKey() { return cleanImageKey; }
     public Float getStripeBefore() { return stripeBefore; }
     public Float getStripeAfter() { return stripeAfter; }
+    public Integer getPhotoCleanupVersion() { return photoCleanupVersion; }
     public List<IntercomMessage> getIntercomMessages() { return intercomMessages; }
     public VisitorSession getSession() { return session; }
     public Integer getPressNumber() { return pressNumber; }

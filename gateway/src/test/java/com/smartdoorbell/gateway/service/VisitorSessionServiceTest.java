@@ -55,13 +55,13 @@ class VisitorSessionServiceTest {
         pending.assignToSession(session, 2);
         eventRepository.save(pending);
         eventRepository.recordPhotoCleanup(cleaned.getId(),
-                session.getSessionId() + "-1-image-clean.jpg", 3.1f, 0.4f);
+                session.getSessionId() + "-1-image-clean-v2.jpg", 3.1f, 0.4f, 2);
 
         VisitorSession owner = eventRepository.findSessionByEventId(cleaned.getId())
                 .orElseThrow();
         var view = visitorSessionService.view(owner);
 
-        assertEquals(session.getSessionId() + "-1-image-clean.jpg",
+        assertEquals(session.getSessionId() + "-1-image-clean-v2.jpg",
                 view.presses().get(0).cleanImageKey());
         assertNull(view.presses().get(1).imageKey());
         assertNull(view.presses().get(1).cleanImageKey());

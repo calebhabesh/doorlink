@@ -1,338 +1,176 @@
 package com.smartdoorbell.gateway.service.photo;
 
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferByte;
 import java.util.Arrays;
 
 /**
- * Removes the doorbell camera's column stripes from the dark parts of a photo.
+ * Removes the doorbell camera's column stripes from a photo's brightness.
  *
- * <p>In shadows the OV5640 adds a small offset to each pixel column, which shows
- * up as thin coloured vertical lines. The offsets mostly repeat from photo to
- * photo, and bright areas show almost none. For each colour channel and
- * column, this takes the median of the dark pixels' fine detail (pixel minus a
- * 25-pixel horizontal median) as that column's offset, then subtracts it at full
- * strength in dark areas, fading out by mid-grey. Bright areas are not changed.
+ * <p>The OV5640 adds a small offset to each pixel column, about two pixels
+ * wide, that is strongest in shadows and fades in bright areas. Some of it runs
+ * the whole height of the photo and some comes in short segments. Each pixel's
+ * fine detail is its brightness minus the median of the 25 pixels around it on
+ * its row; real edges barely move a median, so this is mostly stripe and grain.
  *
- * <p>The offset may drift down a column, so it is also estimated per band of
- * rows and blended smoothly between bands. A band may differ from the whole
- * column by at most MAX_BAND_DEVIATION: a dark edge running nearly vertically
- * through one band skews that band's estimate, and without the limit the
- * correction would paint short lines into the lighter area beside the edge.
+ * <p>The detail is divided by the noise level for its brightness, so that one
+ * estimate fits shadows and highlights alike. Each column's stripe is then the
+ * average of that scaled detail down the column: first over a long stretch
+ * (Gaussian, sigma 48 rows) for the steady part, then over a short one (sigma
+ * 4 rows) for the segments. Two kinds of pixel are left out of both
+ * averages: those whose detail is more than three noise levels, so a real thin
+ * line does not get spread into the area beside it, and those near a strong
+ * vertical edge. Beside an edge the 25-pixel median takes in both sides and is
+ * pulled a little towards the far side, which down a long edge would look like
+ * a stripe and be "corrected" into a faint halo. A pixel counts as near an
+ * edge when the average brightness of the 12 pixels to its left and the 12 to
+ * its right differ by more than four noise levels. The stripe, scaled back by
+ * the noise level, is subtracted at every brightness, edges included.
  *
- * <p>The result also reports how strong the stripes were before and after. The
- * strength is the part of the column pattern that two interleaved sets of rows
- * share, so random grain does not count. The "after" figure is measured on rows
- * the correction did not learn from: it is estimated from the even rows and
- * scored on the odd ones, so it cannot simply measure its own estimate.
+ * <p>Columns are independent here, so they are worked through in strips to
+ * keep the working memory small.
  */
-public final class ColumnStripeFilter {
+final class ColumnStripeFilter {
 
-    static final int DARK_LUMA = 60;
-    static final int FADE_END_LUMA = 110;
     static final int MEDIAN_RADIUS = 12;
-    static final int BAND_ROWS = 192;
-    static final float MAX_BAND_DEVIATION = 2f;
-    static final int MIN_SAMPLES = 20;
-    static final int MIN_MEASURED_COLUMNS = 100;
-    private static final int DETAIL_RANGE = 64;
-    private static final int BINS = 2 * DETAIL_RANGE + 1;
-    private static final int CHANNELS = 3;
+    static final float OUTLIER_LEVELS = 3f;
+    static final float EDGE_LEVELS = 4f;
+    static final double LONG_SIGMA = 48;
+    static final double SHORT_SIGMA = 4;
+    private static final int STRIP_COLUMNS = 128;
+    private static final float MIN_WEIGHT = 1e-3f;
+
+    private ColumnStripeFilter() {}
 
     /**
-     * @param image the cleaned photo, or null when the photo has too little
-     *              dark area to measure, in which case it is left as it is
-     * @param stripeBefore stripe strength in the original, in 8-bit levels
-     * @param stripeAfter stripe strength left after correction, measured on
-     *                    rows the correction was not estimated from
+     * @param luma brightness in whole numbers 0..255, row by row
+     * @return the brightness with the stripes removed (not rounded)
      */
-    public record Result(BufferedImage image, Double stripeBefore, Double stripeAfter) {
-        public boolean changed() {
-            return image != null;
+    static float[] clean(float[] luma, int width, int height) {
+        float[] median = PlaneOps.horizontalMedian(luma, width, height, MEDIAN_RADIUS);
+        float[] detail = new float[luma.length];
+        for (int i = 0; i < luma.length; i++) {
+            detail[i] = luma[i] - median[i];
         }
-    }
-
-    public Result clean(BufferedImage source) {
-        BufferedImage original = toBgr(source);
-        int width = original.getWidth();
-        int height = original.getHeight();
-        byte[] pixels = pixels(original);
-        float[] luma = luma(pixels, width, height);
-
-        Double before = stripeStrength(pixels, luma, width, height);
-        if (before == null) {
-            return new Result(null, null, null);
+        float[] noise = PlaneOps.noiseByBrightness(median, detail);
+        float[] sigma = median;
+        for (int i = 0; i < sigma.length; i++) {
+            sigma[i] = noise[PlaneOps.level(median[i])];
         }
+        boolean[] nearEdge = nearVerticalEdge(luma, sigma, width, height);
 
-        byte[] heldOut = pixels.clone();
-        apply(heldOut, luma, width, height, estimate(pixels, luma, width, height, 0, 2), 1, 2);
-        Double after = stripeStrength(heldOut, luma, width, height);
+        int longRadius = (int) (4 * LONG_SIGMA + 0.5);
+        int shortRadius = (int) (4 * SHORT_SIGMA + 0.5);
+        float[] longKernel = PlaneOps.gaussianKernel(LONG_SIGMA, longRadius);
+        float[] shortKernel = PlaneOps.gaussianKernel(SHORT_SIGMA, shortRadius);
 
-        BufferedImage cleaned = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
-        byte[] out = pixels(cleaned);
-        System.arraycopy(pixels, 0, out, 0, pixels.length);
-        apply(out, luma, width, height, estimate(pixels, luma, width, height, 0, 1), 0, 1);
-        return new Result(cleaned, before, after);
-    }
+        int stripSize = Math.min(STRIP_COLUMNS, width) * height;
+        float[] scaled = new float[stripSize];
+        float[] weight = new float[stripSize];
+        float[] steady = new float[stripSize];
+        float[] residual = new float[stripSize];
+        float[] stripe = new float[stripSize];
+        float[] weighted = new float[stripSize];
+        float[] numerator = new float[STRIP_COLUMNS];
+        float[] denominator = new float[STRIP_COLUMNS];
 
-    private static BufferedImage toBgr(BufferedImage source) {
-        BufferedImage copy = new BufferedImage(source.getWidth(), source.getHeight(),
-                BufferedImage.TYPE_3BYTE_BGR);
-        Graphics2D graphics = copy.createGraphics();
-        try {
-            graphics.drawImage(source, 0, 0, null);
-        } finally {
-            graphics.dispose();
+        float[] cleaned = new float[luma.length];
+        for (int x0 = 0; x0 < width; x0 += STRIP_COLUMNS) {
+            int columns = Math.min(STRIP_COLUMNS, width - x0);
+            for (int y = 0; y < height; y++) {
+                for (int c = 0; c < columns; c++) {
+                    int i = y * width + x0 + c;
+                    float value = detail[i] / sigma[i];
+                    scaled[y * columns + c] = value;
+                    weight[y * columns + c] =
+                            Math.abs(value) < OUTLIER_LEVELS && !nearEdge[i] ? 1f : 0f;
+                }
+            }
+            estimate(scaled, weight, columns, height, longKernel, shortKernel,
+                    steady, residual, stripe, weighted, numerator, denominator);
+            subtract(luma, sigma, stripe, cleaned, width, x0, columns, height);
         }
-        return copy;
-    }
-
-    private static byte[] pixels(BufferedImage image) {
-        return ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
-    }
-
-    private static float[] luma(byte[] pixels, int width, int height) {
-        float[] luma = new float[width * height];
-        for (int i = 0, p = 0; i < luma.length; i++, p += CHANNELS) {
-            luma[i] = 0.114f * (pixels[p] & 0xff) + 0.587f * (pixels[p + 1] & 0xff)
-                    + 0.299f * (pixels[p + 2] & 0xff);
-        }
-        return luma;
-    }
-
-    private static int[] rowBands(int height) {
-        int bands = Math.max(1, height / BAND_ROWS);
-        int[] bandOfRow = new int[height];
-        for (int band = 0; band < bands; band++) {
-            int start = (int) ((long) band * height / bands);
-            int end = (int) ((long) (band + 1) * height / bands);
-            Arrays.fill(bandOfRow, start, end, band);
-        }
-        return bandOfRow;
+        return cleaned;
     }
 
     /**
-     * Each column's offset per band of rows and channel, learned from the rows
-     * firstRow, firstRow + rowStep, ... Columns with too few dark pixels in a
-     * band fall back to the whole photo, then to no correction.
+     * Whether the average brightness of the MEDIAN_RADIUS pixels left of each
+     * pixel and of those right of it differ by more than EDGE_LEVELS noise
+     * levels. Pixels at the photo's sides, with nothing on one side, are not.
      */
-    private static float[][][] estimate(byte[] pixels, float[] luma, int width, int height,
-                                        int firstRow, int rowStep) {
-        int[] bandOfRow = rowBands(height);
-        int bands = bandOfRow[height - 1] + 1;
-        float[][][] profile = new float[bands][CHANNELS][width];
-        int[] bandHistogram = new int[width * CHANNELS * BINS];
-        int[] wholeHistogram = new int[width * CHANNELS * BINS];
-        int[] detail = new int[width];
-        int[] window = new int[256];
-
-        int y = firstRow;
-        for (int band = 0; band < bands; band++) {
-            Arrays.fill(bandHistogram, 0);
-            for (; y < height && bandOfRow[y] == band; y += rowStep) {
-                if (!hasDarkPixel(luma, width, y)) continue;
-                for (int channel = 0; channel < CHANNELS; channel++) {
-                    rowDetail(pixels, width, y, channel, detail, window);
-                    for (int x = 0, i = y * width; x < width; x++, i++) {
-                        if (luma[i] < DARK_LUMA) {
-                            int bin = (x * CHANNELS + channel) * BINS + clampToBin(detail[x]);
-                            bandHistogram[bin]++;
-                            wholeHistogram[bin]++;
-                        }
-                    }
-                }
-            }
-            for (int channel = 0; channel < CHANNELS; channel++) {
-                for (int x = 0; x < width; x++) {
-                    profile[band][channel][x] =
-                            median(bandHistogram, (x * CHANNELS + channel) * BINS);
-                }
-            }
-        }
-
-        for (int channel = 0; channel < CHANNELS; channel++) {
+    private static boolean[] nearVerticalEdge(float[] luma, float[] sigma, int width,
+                                              int height) {
+        boolean[] edge = new boolean[luma.length];
+        double[] prefix = new double[width + 1];
+        for (int y = 0; y < height; y++) {
+            int row = y * width;
             for (int x = 0; x < width; x++) {
-                float whole = median(wholeHistogram, (x * CHANNELS + channel) * BINS);
-                if (Float.isNaN(whole)) whole = 0f;
-                for (int band = 0; band < bands; band++) {
-                    float own = profile[band][channel][x];
-                    profile[band][channel][x] = Float.isNaN(own) ? whole
-                            : whole + Math.max(-MAX_BAND_DEVIATION,
-                                    Math.min(MAX_BAND_DEVIATION, own - whole));
-                }
+                prefix[x + 1] = prefix[x] + luma[row + x];
+            }
+            for (int x = 1; x < width - 1; x++) {
+                int leftFrom = Math.max(0, x - MEDIAN_RADIUS);
+                int rightTo = Math.min(width, x + 1 + MEDIAN_RADIUS);
+                double left = (prefix[x] - prefix[leftFrom]) / (x - leftFrom);
+                double right = (prefix[rightTo] - prefix[x + 1]) / (rightTo - x - 1);
+                edge[row + x] = Math.abs(right - left) > EDGE_LEVELS * sigma[row + x];
             }
         }
-        return profile;
+        return edge;
     }
 
-    /**
-     * Subtracts the profile from rows firstRow, firstRow + rowStep, ...,
-     * blending linearly between the centres of neighbouring bands.
-     */
-    private static void apply(byte[] pixels, float[] luma, int width, int height,
-                              float[][][] profile, int firstRow, int rowStep) {
-        int bands = profile.length;
-        float fade = FADE_END_LUMA - DARK_LUMA;
-        float[][] offsets = new float[CHANNELS][width];
-        for (int y = firstRow; y < height; y += rowStep) {
-            float position = Math.max(0f, (y + 0.5f) * bands / height - 0.5f);
-            int upper = Math.min(bands - 1, (int) position);
-            int lower = Math.min(bands - 1, upper + 1);
-            float share = Math.min(1f, position - upper);
-            for (int channel = 0; channel < CHANNELS; channel++) {
-                float[] from = profile[upper][channel];
-                float[] to = profile[lower][channel];
-                for (int x = 0; x < width; x++) {
-                    offsets[channel][x] = from[x] + share * (to[x] - from[x]);
-                }
-            }
-            for (int x = 0, i = y * width; x < width; x++, i++) {
-                float brightness = luma[i];
-                if (brightness >= FADE_END_LUMA) continue;
-                float weight = Math.min(1f, (FADE_END_LUMA - brightness) / fade);
-                int p = i * CHANNELS;
-                for (int channel = 0; channel < CHANNELS; channel++) {
-                    int value = Math.round((pixels[p + channel] & 0xff)
-                            - weight * offsets[channel][x]);
-                    pixels[p + channel] = (byte) Math.max(0, Math.min(255, value));
-                }
-            }
+    /** The stripe in noise units: the steady part plus the short segments. */
+    private static void estimate(float[] scaled, float[] weight, int columns, int height,
+                                 float[] longKernel, float[] shortKernel, float[] steady,
+                                 float[] residual, float[] stripe, float[] weighted,
+                                 float[] numerator, float[] denominator) {
+        int size = columns * height;
+        smoothDown(scaled, weight, columns, height, longKernel, steady, weighted,
+                numerator, denominator);
+        for (int i = 0; i < size; i++) {
+            residual[i] = scaled[i] - steady[i];
+        }
+        smoothDown(residual, weight, columns, height, shortKernel, stripe, weighted,
+                numerator, denominator);
+        for (int i = 0; i < size; i++) {
+            stripe[i] += steady[i];
         }
     }
 
     /**
-     * Stripe strength in 8-bit levels: the square root of the covariance,
-     * across columns, between the column offsets of rows 1, 5, 9, ... and rows
-     * 3, 7, 11, ..., averaged over the channels. Random grain differs between
-     * the two sets of rows and cancels out; a fixed column pattern does not.
-     * Null when too few columns have enough dark pixels to measure.
+     * The weighted average of each column down its length, with Gaussian
+     * weights; rows past the ends repeat the end row.
      */
-    private static Double stripeStrength(byte[] pixels, float[] luma, int width, int height) {
-        int[] first = new int[width * CHANNELS * BINS];
-        int[] second = new int[width * CHANNELS * BINS];
-        int[] detail = new int[width];
-        int[] window = new int[256];
-        for (int y = 1; y < height; y += 2) {
-            if (!hasDarkPixel(luma, width, y)) continue;
-            int[] histogram = (y & 3) == 1 ? first : second;
-            for (int channel = 0; channel < CHANNELS; channel++) {
-                rowDetail(pixels, width, y, channel, detail, window);
-                for (int x = 0, i = y * width; x < width; x++, i++) {
-                    if (luma[i] < DARK_LUMA) {
-                        histogram[(x * CHANNELS + channel) * BINS + clampToBin(detail[x])]++;
-                    }
+    private static void smoothDown(float[] values, float[] weight, int columns, int height,
+                                   float[] kernel, float[] out, float[] weighted,
+                                   float[] numerator, float[] denominator) {
+        int radius = kernel.length / 2;
+        int size = columns * height;
+        for (int i = 0; i < size; i++) {
+            weighted[i] = values[i] * weight[i];
+        }
+        for (int y = 0; y < height; y++) {
+            Arrays.fill(numerator, 0, columns, 0f);
+            Arrays.fill(denominator, 0, columns, 0f);
+            for (int k = -radius; k <= radius; k++) {
+                float g = kernel[k + radius];
+                int source = Math.max(0, Math.min(height - 1, y + k)) * columns;
+                for (int c = 0; c < columns; c++) {
+                    numerator[c] += g * weighted[source + c];
+                    denominator[c] += g * weight[source + c];
                 }
             }
-        }
-
-        double covarianceSum = 0;
-        for (int channel = 0; channel < CHANNELS; channel++) {
-            double[] a = new double[width];
-            double[] b = new double[width];
-            int n = 0;
-            for (int x = 0; x < width; x++) {
-                int offset = (x * CHANNELS + channel) * BINS;
-                float fromFirst = median(first, offset);
-                float fromSecond = median(second, offset);
-                if (Float.isNaN(fromFirst) || Float.isNaN(fromSecond)) continue;
-                a[n] = fromFirst;
-                b[n] = fromSecond;
-                n++;
+            int row = y * columns;
+            for (int c = 0; c < columns; c++) {
+                out[row + c] = numerator[c] / Math.max(denominator[c], MIN_WEIGHT);
             }
-            if (n < MIN_MEASURED_COLUMNS) return null;
-            covarianceSum += covariance(a, b, n);
         }
-        return Math.sqrt(Math.max(0, covarianceSum / CHANNELS));
     }
 
-    private static double covariance(double[] a, double[] b, int n) {
-        double meanA = 0;
-        double meanB = 0;
-        for (int i = 0; i < n; i++) {
-            meanA += a[i];
-            meanB += b[i];
-        }
-        meanA /= n;
-        meanB /= n;
-        double sum = 0;
-        for (int i = 0; i < n; i++) {
-            sum += (a[i] - meanA) * (b[i] - meanB);
-        }
-        return sum / (n - 1);
-    }
-
-    private static boolean hasDarkPixel(float[] luma, int width, int y) {
-        for (int x = 0, i = y * width; x < width; x++, i++) {
-            if (luma[i] < DARK_LUMA) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Each pixel of one row and channel minus the median of the pixels within
-     * MEDIAN_RADIUS of it on that row, using a sliding histogram that keeps the
-     * running median (Huang's method). The window is cut short at the edges.
-     */
-    private static void rowDetail(byte[] pixels, int width, int y, int channel,
-                                  int[] detail, int[] window) {
-        Arrays.fill(window, 0);
-        int base = y * width * CHANNELS + channel;
-        int low = 0;
-        int high = -1;
-        int count = 0;
-        int median = 0;
-        int below = 0;
-        for (int x = 0; x < width; x++) {
-            int newHigh = Math.min(width - 1, x + MEDIAN_RADIUS);
-            int newLow = Math.max(0, x - MEDIAN_RADIUS);
-            while (high < newHigh) {
-                high++;
-                int value = pixels[base + high * CHANNELS] & 0xff;
-                window[value]++;
-                if (value < median) below++;
-                count++;
+    private static void subtract(float[] luma, float[] sigma, float[] stripe, float[] out,
+                                 int width, int x0, int columns, int height) {
+        for (int y = 0; y < height; y++) {
+            for (int c = 0; c < columns; c++) {
+                int i = y * width + x0 + c;
+                out[i] = luma[i] - stripe[y * columns + c] * sigma[i];
             }
-            while (low < newLow) {
-                int value = pixels[base + low * CHANNELS] & 0xff;
-                window[value]--;
-                if (value < median) below--;
-                low++;
-                count--;
-            }
-            int target = (count - 1) / 2;
-            while (below > target) {
-                median--;
-                below -= window[median];
-            }
-            while (below + window[median] <= target) {
-                below += window[median];
-                median++;
-            }
-            detail[x] = (pixels[base + x * CHANNELS] & 0xff) - median;
         }
-    }
-
-    private static int clampToBin(int detail) {
-        return Math.max(-DETAIL_RANGE, Math.min(DETAIL_RANGE, detail)) + DETAIL_RANGE;
-    }
-
-    /** Median of one histogram of detail values, or NaN below MIN_SAMPLES. */
-    private static float median(int[] histogram, int offset) {
-        int total = 0;
-        for (int bin = 0; bin < BINS; bin++) total += histogram[offset + bin];
-        if (total < MIN_SAMPLES) return Float.NaN;
-        int lower = valueAt(histogram, offset, (total - 1) / 2);
-        int upper = total % 2 == 1 ? lower : valueAt(histogram, offset, total / 2);
-        return (lower + upper) / 2f;
-    }
-
-    private static int valueAt(int[] histogram, int offset, int index) {
-        int seen = 0;
-        for (int bin = 0; bin < BINS; bin++) {
-            seen += histogram[offset + bin];
-            if (seen > index) return bin - DETAIL_RANGE;
-        }
-        return DETAIL_RANGE;
     }
 }

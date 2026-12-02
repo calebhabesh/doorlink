@@ -7,8 +7,8 @@
  * `position: relative` and sized; size thumbnails in their wrappers. It keeps
  * the `.visitor-photo` mirror class.
  *
- * The gateway removes the camera's vertical stripes in the background, a few
- * seconds after a photo arrives. Until then this shows the original; when the
+ * The gateway removes the camera's stripes and grain in the background, within
+ * about a minute of a photo arriving. Until then this shows the original; when the
  * cleaned copy arrives (through the session-update stream) it loads it behind
  * the scenes and fades it in over the original, never showing a blank frame.
  *
@@ -113,7 +113,7 @@ export default function VisitorPhoto({
         <button
           type="button"
           aria-pressed={showOriginal}
-          title="The gateway removed the camera's vertical stripes from this photo"
+          title="The gateway removed the camera's stripes and grain from this photo"
           onClick={(event) => {
             event.stopPropagation();
             setShowOriginal((value) => !value);

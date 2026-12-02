@@ -62,20 +62,21 @@ public class EventRepositoryTest {
                 LocalDateTime.now(), "DOORBELL_PRESS", "cleanup-press-1-image.jpg", null));
 
         eventRepository.recordPhotoCleanup(press.getId(),
-                "cleanup-press-1-image-clean.jpg", 3.2f, 0.5f);
+                "cleanup-press-1-image-clean-v2.jpg", 3.2f, 0.5f, 2);
         press.completePress(400);
         eventRepository.saveAndFlush(press);
         entityManager.clear();
 
         Event reloaded = eventRepository.findById(press.getId()).orElseThrow();
-        assertEquals("cleanup-press-1-image-clean.jpg", reloaded.getCleanImageKey());
+        assertEquals("cleanup-press-1-image-clean-v2.jpg", reloaded.getCleanImageKey());
         assertEquals(3.2f, reloaded.getStripeBefore());
         assertEquals(0.5f, reloaded.getStripeAfter());
+        assertEquals(2, reloaded.getPhotoCleanupVersion());
         assertEquals("SHORT_PRESS", reloaded.getLifecycleState());
     }
 
     @Test
-    public void onlyStoredPhotosThatAreNotCleanedYetAwaitCleanup() {
+    public void onlyStoredPhotosNotCleanedByTheCurrentFilterAwaitCleanup() {
         LocalDateTime now = LocalDateTime.now();
         Event waiting = eventRepository.save(new Event("cleanup-wait-1", now,
                 "DOORBELL_PRESS", "cleanup-wait-1-image.jpg", null));
@@ -85,11 +86,24 @@ public class EventRepositoryTest {
                 "DOORBELL_PRESS", null, "cleanup-audio-1.wav"));
         Event cleaned = eventRepository.saveAndFlush(new Event("cleanup-done-1", now,
                 "DOORBELL_PRESS", "cleanup-done-1-image.jpg", null));
-        eventRepository.recordPhotoCleanup(cleaned.getId(), "cleanup-done-1-image.jpg",
-                null, null);
+        eventRepository.recordPhotoCleanup(cleaned.getId(), "cleanup-done-1-image-clean-v2.jpg",
+                null, null, 2);
+        Event olderFilter = eventRepository.saveAndFlush(new Event("cleanup-old-1",
+                now.minusMinutes(1), "DOORBELL_PRESS", "cleanup-old-1-image.jpg", null));
+        eventRepository.recordPhotoCleanup(olderFilter.getId(), "cleanup-old-1-image-clean.jpg",
+                2.4f, 0.4f, 1);
 
-        assertEquals(java.util.List.of(waiting.getId()),
-                eventRepository.findIdsAwaitingPhotoCleanup(Event.PENDING_IMAGE_KEY));
+        // Rows cleaned before the version column existed have no version.
+        Event firstFilter = eventRepository.saveAndFlush(new Event("cleanup-v1-1",
+                now.minusMinutes(2), "DOORBELL_PRESS", "cleanup-v1-1-image.jpg", null));
+        entityManager.getEntityManager().createNativeQuery(
+                        "update events set clean_image_key = 'cleanup-v1-1-image-clean.jpg'"
+                                + " where id = :id")
+                .setParameter("id", firstFilter.getId())
+                .executeUpdate();
+
+        assertEquals(java.util.List.of(waiting.getId(), olderFilter.getId(), firstFilter.getId()),
+                eventRepository.findIdsAwaitingPhotoCleanup(Event.PENDING_IMAGE_KEY, 2));
     }
 
     @Test

@@ -21,19 +21,24 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     Optional<Event> findFirstBySessionOrderByPressNumberDesc(VisitorSession session);
     List<Event> findBySessionIsNullOrderByTimestampDesc();
 
-    @Query("select e.id from Event e where e.cleanImageKey is null and e.imageKey is not null"
-            + " and e.imageKey <> :pendingKey order by e.timestamp desc")
-    List<Long> findIdsAwaitingPhotoCleanup(@Param("pendingKey") String pendingKey);
+    /** Stored photos not yet cleaned by the given filter version, newest first. */
+    @Query("select e.id from Event e where e.imageKey is not null and e.imageKey <> :pendingKey"
+            + " and (e.cleanImageKey is null or e.photoCleanupVersion is null"
+            + " or e.photoCleanupVersion < :version) order by e.timestamp desc")
+    List<Long> findIdsAwaitingPhotoCleanup(@Param("pendingKey") String pendingKey,
+                                           @Param("version") int version);
 
     @Modifying
     @Transactional
     @Query(value = "update events set clean_image_key = :cleanImageKey,"
-            + " stripe_before = :stripeBefore, stripe_after = :stripeAfter where id = :id",
+            + " stripe_before = :stripeBefore, stripe_after = :stripeAfter,"
+            + " photo_cleanup_version = :version where id = :id",
             nativeQuery = true)
     int recordPhotoCleanup(@Param("id") Long id,
                            @Param("cleanImageKey") String cleanImageKey,
                            @Param("stripeBefore") Float stripeBefore,
-                           @Param("stripeAfter") Float stripeAfter);
+                           @Param("stripeAfter") Float stripeAfter,
+                           @Param("version") int version);
 
     @Query("select e.session from Event e where e.id = :id")
     Optional<VisitorSession> findSessionByEventId(@Param("id") Long id);

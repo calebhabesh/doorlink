@@ -27,19 +27,25 @@ import java.util.concurrent.Executors;
 /**
  * Cleans visitor photos in the background, one at a time, after they are
  * stored. The original is kept; the cleaned copy is stored beside it as
- * "<key>-clean.jpg" and the dashboard swaps it in when it is ready. Photos
- * stored before this existed are cleaned when the gateway starts.
+ * "<key>-clean-v<version>.jpg" and the dashboard swaps it in when it is ready.
+ *
+ * <p>When the gateway starts it cleans any stored photo that has no cleaned
+ * copy yet or whose copy came from an older filter version, and deletes the
+ * copy it replaces. Each version gets its own key because the media endpoint
+ * lets browsers cache a key for 30 days.
  */
 @Service
 public class PhotoCleanupService {
 
     private static final Logger logger = LoggerFactory.getLogger(PhotoCleanupService.class);
     static final float JPEG_QUALITY = 0.9f;
+    /** Version 1 removed dark-area stripes; version 2 removes stripes and grain. */
+    static final int FILTER_VERSION = 2;
 
     private final MinioService minioService;
     private final EventRepository eventRepository;
     private final ApplicationEventPublisher publisher;
-    private final ColumnStripeFilter filter = new ColumnStripeFilter();
+    private final PhotoDenoiser denoiser = new PhotoDenoiser();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "photo-cleanup");
         thread.setDaemon(true);
@@ -68,7 +74,8 @@ public class PhotoCleanupService {
 
     @EventListener(ApplicationReadyEvent.class)
     public void cleanStoredPhotos() {
-        List<Long> waiting = eventRepository.findIdsAwaitingPhotoCleanup(Event.PENDING_IMAGE_KEY);
+        List<Long> waiting = eventRepository.findIdsAwaitingPhotoCleanup(
+                Event.PENDING_IMAGE_KEY, FILTER_VERSION);
         if (waiting.isEmpty()) return;
         logger.info("Cleaning {} stored photos in the background", waiting.size());
         waiting.forEach(this::submit);
@@ -76,7 +83,7 @@ public class PhotoCleanupService {
 
     void clean(Long eventId) throws IOException {
         Event event = eventRepository.findById(eventId).orElse(null);
-        if (event == null || event.getCleanImageKey() != null) return;
+        if (event == null || isCurrent(event)) return;
         String key = event.getImageKey();
         if (key == null || Event.PENDING_IMAGE_KEY.equals(key)) return;
 
@@ -92,24 +99,30 @@ public class PhotoCleanupService {
         }
 
         long started = System.nanoTime();
-        ColumnStripeFilter.Result result = filter.clean(decoded);
-        String cleanKey = key;
-        if (result.changed()) {
-            cleanKey = cleanKeyFor(key);
-            minioService.uploadBytes(cleanKey, encodeJpeg(result.image()), "image/jpeg");
-        }
+        PhotoDenoiser.Result result = denoiser.clean(decoded);
+        String cleanKey = cleanKeyFor(key);
+        minioService.uploadBytes(cleanKey, encodeJpeg(result.image()), "image/jpeg");
         eventRepository.recordPhotoCleanup(eventId, cleanKey,
-                toFloat(result.stripeBefore()), toFloat(result.stripeAfter()));
-        logger.info("Photo {} {} in {} ms (stripe strength {} -> {})", key,
-                result.changed() ? "cleaned" : "needed no cleanup",
-                (System.nanoTime() - started) / 1_000_000,
+                toFloat(result.stripeBefore()), toFloat(result.stripeAfter()), FILTER_VERSION);
+        logger.info("Photo {} cleaned in {} ms (stripe strength {} -> {})",
+                key, (System.nanoTime() - started) / 1_000_000,
                 format(result.stripeBefore()), format(result.stripeAfter()));
         publisher.publishEvent(new PhotoCleanedEvent(eventId));
+
+        String replaced = event.getCleanImageKey();
+        if (replaced != null && !replaced.equals(key) && !replaced.equals(cleanKey)) {
+            minioService.deleteFile(replaced);
+        }
+    }
+
+    private static boolean isCurrent(Event event) {
+        Integer version = event.getPhotoCleanupVersion();
+        return event.getCleanImageKey() != null && version != null && version >= FILTER_VERSION;
     }
 
     static String cleanKeyFor(String key) {
         int dot = key.lastIndexOf('.');
-        return (dot > 0 ? key.substring(0, dot) : key) + "-clean.jpg";
+        return (dot > 0 ? key.substring(0, dot) : key) + "-clean-v" + FILTER_VERSION + ".jpg";
     }
 
     private static byte[] encodeJpeg(BufferedImage image) throws IOException {
