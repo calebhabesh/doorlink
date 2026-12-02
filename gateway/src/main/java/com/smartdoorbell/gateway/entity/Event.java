@@ -29,6 +29,20 @@ public class Event {
     @Column(nullable = true)
     private String audioKey;
 
+    /*
+     * Written only by EventRepository.recordPhotoCleanup, never by saving the
+     * entity, so a request still holding an older copy of this press cannot
+     * erase them. Equal to imageKey when the photo needed no cleanup.
+     */
+    @Column(insertable = false, updatable = false)
+    private String cleanImageKey;
+
+    @Column(insertable = false, updatable = false)
+    private Float stripeBefore;
+
+    @Column(insertable = false, updatable = false)
+    private Float stripeAfter;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "visitor_session_id")
     @JsonIgnore
@@ -78,6 +92,9 @@ public class Event {
     public String getEventType() { return eventType; }
     public String getImageKey() { return imageKey; }
     public String getAudioKey() { return audioKey; }
+    public String getCleanImageKey() { return cleanImageKey; }
+    public Float getStripeBefore() { return stripeBefore; }
+    public Float getStripeAfter() { return stripeAfter; }
     public List<IntercomMessage> getIntercomMessages() { return intercomMessages; }
     public VisitorSession getSession() { return session; }
     public Integer getPressNumber() { return pressNumber; }

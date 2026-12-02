@@ -130,7 +130,8 @@ public class VisitorSessionService {
                 event.getPressNumber() == null ? legacyPressNumber(event)
                         : event.getPressNumber(),
                 event.getTimestamp(), durationMs, event.getEventType(),
-                state, imageKey, recordings);
+                state, imageKey, imageKey == null ? null : event.getCleanImageKey(),
+                recordings);
     }
 
     private RecordingView recordingView(VisitorRecording recording) {
@@ -167,7 +168,7 @@ public class VisitorSessionService {
     public record PressView(Long id, String pressId, int pressNumber,
                             LocalDateTime pressedAt, Integer durationMs,
                             String eventType, String state, String imageKey,
-                            List<RecordingView> recordings) {}
+                            String cleanImageKey, List<RecordingView> recordings) {}
 
     public record RecordingView(String recordingId, String audioKey,
                                 Integer durationMs, LocalDateTime createdAt) {}

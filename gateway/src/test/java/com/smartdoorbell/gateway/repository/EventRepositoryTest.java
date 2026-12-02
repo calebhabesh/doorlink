@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.time.LocalDateTime;
@@ -27,6 +28,9 @@ public class EventRepositoryTest {
 
     @Autowired
     private VisitorRecordingRepository recordingRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
 
     @Test
     public void testSaveEvent() {
@@ -50,6 +54,42 @@ public class EventRepositoryTest {
                 "DOORBELL_PRESS", "images/test.jpg", null));
 
         assertTrue(eventRepository.findByEventId(eventId).isPresent());
+    }
+
+    @Test
+    public void photoCleanupSurvivesASaveOfAnOlderCopyOfThePress() {
+        Event press = eventRepository.saveAndFlush(new Event("cleanup-press-1",
+                LocalDateTime.now(), "DOORBELL_PRESS", "cleanup-press-1-image.jpg", null));
+
+        eventRepository.recordPhotoCleanup(press.getId(),
+                "cleanup-press-1-image-clean.jpg", 3.2f, 0.5f);
+        press.completePress(400);
+        eventRepository.saveAndFlush(press);
+        entityManager.clear();
+
+        Event reloaded = eventRepository.findById(press.getId()).orElseThrow();
+        assertEquals("cleanup-press-1-image-clean.jpg", reloaded.getCleanImageKey());
+        assertEquals(3.2f, reloaded.getStripeBefore());
+        assertEquals(0.5f, reloaded.getStripeAfter());
+        assertEquals("SHORT_PRESS", reloaded.getLifecycleState());
+    }
+
+    @Test
+    public void onlyStoredPhotosThatAreNotCleanedYetAwaitCleanup() {
+        LocalDateTime now = LocalDateTime.now();
+        Event waiting = eventRepository.save(new Event("cleanup-wait-1", now,
+                "DOORBELL_PRESS", "cleanup-wait-1-image.jpg", null));
+        eventRepository.save(new Event("cleanup-pending-1", now,
+                "DOORBELL_PRESS", Event.PENDING_IMAGE_KEY, null));
+        eventRepository.save(new Event("cleanup-audio-1", now,
+                "DOORBELL_PRESS", null, "cleanup-audio-1.wav"));
+        Event cleaned = eventRepository.saveAndFlush(new Event("cleanup-done-1", now,
+                "DOORBELL_PRESS", "cleanup-done-1-image.jpg", null));
+        eventRepository.recordPhotoCleanup(cleaned.getId(), "cleanup-done-1-image.jpg",
+                null, null);
+
+        assertEquals(java.util.List.of(waiting.getId()),
+                eventRepository.findIdsAwaitingPhotoCleanup(Event.PENDING_IMAGE_KEY));
     }
 
     @Test

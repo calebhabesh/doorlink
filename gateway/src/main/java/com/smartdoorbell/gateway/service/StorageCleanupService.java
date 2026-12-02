@@ -50,6 +50,10 @@ public class StorageCleanupService {
                     !Event.PENDING_IMAGE_KEY.equals(event.getImageKey())) {
                 minioService.deleteFile(event.getImageKey());
             }
+            if (event.getCleanImageKey() != null &&
+                    !event.getCleanImageKey().equals(event.getImageKey())) {
+                minioService.deleteFile(event.getCleanImageKey());
+            }
             if (event.getAudioKey() != null) {
                 minioService.deleteFile(event.getAudioKey());
             }

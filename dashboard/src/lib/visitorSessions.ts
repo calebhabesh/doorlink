@@ -14,6 +14,8 @@ export interface VisitorPress {
   eventType: string;
   state: 'PHOTO_PENDING' | 'READY' | string;
   imageKey: string | null;
+  /** Cleaned copy of imageKey; null until ready, equal to imageKey when no cleanup was needed. */
+  cleanImageKey?: string | null;
   recordings: VisitorRecording[];
 }
 
@@ -43,6 +45,7 @@ export interface VisitorSession {
 
 export interface SessionImage {
   imageKey: string;
+  cleanImageKey: string | null;
   pressId: number;
   pressNumber: number;
   capturedAt: string;
@@ -93,6 +96,7 @@ export function mergeSession(existing: VisitorSession, incoming: VisitorSession)
       pressMap.set(key, p);
     } else {
       const imageKey = p.imageKey ?? prev.imageKey;
+      const cleanImageKey = p.cleanImageKey ?? prev.cleanImageKey ?? null;
       const state = (prev.state === 'READY' && (!p.state || p.state === 'PHOTO_PENDING') && imageKey)
         ? 'READY'
         : p.state;
@@ -100,6 +104,7 @@ export function mergeSession(existing: VisitorSession, incoming: VisitorSession)
         ...prev,
         ...p,
         imageKey,
+        cleanImageKey,
         state,
         recordings: (p.recordings && p.recordings.length >= prev.recordings.length)
           ? p.recordings
@@ -201,6 +206,7 @@ export function getSessionImages(session: VisitorSession): SessionImage[] {
       seen.add(press.imageKey);
       return [{
         imageKey: press.imageKey,
+        cleanImageKey: press.cleanImageKey ?? null,
         pressId: press.id,
         pressNumber: press.pressNumber,
         capturedAt: press.pressedAt,
@@ -210,4 +216,11 @@ export function getSessionImages(session: VisitorSession): SessionImage[] {
 
 export function getSessionCoverImageKey(session: VisitorSession) {
   return getSessionImages(session)[0]?.imageKey ?? session.latestImageKey;
+}
+
+/** The session's first photo with its cleaned copy, for VisitorPhoto. */
+export function getSessionCoverImage(session: VisitorSession): Pick<SessionImage, 'imageKey' | 'cleanImageKey'> | null {
+  const first = getSessionImages(session)[0];
+  if (first) return first;
+  return session.latestImageKey ? { imageKey: session.latestImageKey, cleanImageKey: null } : null;
 }

@@ -14,6 +14,9 @@ import com.smartdoorbell.gateway.service.EventAlertService;
 import com.smartdoorbell.gateway.service.MinioService;
 import com.smartdoorbell.gateway.service.VisitorSessionService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
+import com.smartdoorbell.gateway.service.photo.PhotoCleanedEvent;
+import com.smartdoorbell.gateway.service.photo.PhotoCleanupService;
+import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +58,7 @@ public class EventController {
     private final VisitorSessionService visitorSessionService;
     private final ObjectMapper objectMapper;
     private final HouseholdAuthService householdAuthService;
+    private final PhotoCleanupService photoCleanupService;
     private final List<AuthenticatedEmitter> emitters = new CopyOnWriteArrayList<>();
 
     @Value("${mqtt.topic.events:doorbell/events}")
@@ -80,7 +84,8 @@ public class EventController {
                            EventAlertService eventAlertService,
                            DeviceTelemetryService deviceTelemetryService,
                            VisitorSessionService visitorSessionService,
-                           HouseholdAuthService householdAuthService) {
+                           HouseholdAuthService householdAuthService,
+                           PhotoCleanupService photoCleanupService) {
         this.minioService = minioService;
         this.eventRepository = eventRepository;
         this.sessionRepository = sessionRepository;
@@ -90,6 +95,7 @@ public class EventController {
         this.deviceTelemetryService = deviceTelemetryService;
         this.visitorSessionService = visitorSessionService;
         this.householdAuthService = householdAuthService;
+        this.photoCleanupService = photoCleanupService;
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
         this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -157,11 +163,13 @@ public class EventController {
             }
 
             String imageKey = event.getImageKey();
+            boolean storedNewImage = false;
             if (image != null && !image.isEmpty() &&
                     (imageKey == null || Event.PENDING_IMAGE_KEY.equals(imageKey))) {
                 imageKey = minioService.uploadFile(image,
                         pressId == null ? null : pressId + "-image");
                 event.setImageKey(imageKey);
+                storedNewImage = true;
             }
 
             String audioKey = event.getAudioKey();
@@ -200,6 +208,9 @@ public class EventController {
                 sessionRepository.save(session);
             }
             
+            if (storedNewImage) {
+                photoCleanupService.submit(savedEvent.getId());
+            }
             String payload = objectMapper.writeValueAsString(savedEvent);
             broadcastDoorbellEvent(payload);
             if (session != null) {
@@ -590,6 +601,12 @@ public class EventController {
 
     public void publishSessionUpdate(VisitorSession session) {
         if (session != null) broadcastSession("session-updated", session);
+    }
+
+    @EventListener
+    public void onPhotoCleaned(PhotoCleanedEvent cleaned) {
+        eventRepository.findSessionByEventId(cleaned.eventId())
+                .ifPresent(this::publishSessionUpdate);
     }
 
     private record AuthenticatedEmitter(SseEmitter emitter, long deviceSessionId) {}

@@ -48,6 +48,28 @@ public class MinioService {
         return key;
     }
 
+    /** Stores bytes under an exact key, replacing any object already there. */
+    public void uploadBytes(String key, byte[] data, String contentType) {
+        if (!amazonS3.doesBucketExistV2(bucketName)) {
+            amazonS3.createBucket(bucketName);
+        }
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentType(contentType);
+        metadata.setContentLength(data.length);
+        amazonS3.putObject(bucketName, key, new java.io.ByteArrayInputStream(data), metadata);
+    }
+
+    /** The object's bytes, or null when it does not exist or cannot be read. */
+    public byte[] readBytes(String key) {
+        com.amazonaws.services.s3.model.S3Object object = getFile(key);
+        if (object == null) return null;
+        try (object; java.io.InputStream content = object.getObjectContent()) {
+            return content.readAllBytes();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     public String getPresignedUrl(String key) {
         if (key == null || key.isEmpty()) return null;
         java.util.Date expiration = new java.util.Date();

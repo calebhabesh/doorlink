@@ -10,6 +10,7 @@ import com.smartdoorbell.gateway.service.EventAlertService;
 import com.smartdoorbell.gateway.service.MinioService;
 import com.smartdoorbell.gateway.service.VisitorSessionService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
+import com.smartdoorbell.gateway.service.photo.PhotoCleanupService;
 import com.smartdoorbell.gateway.entity.VisitorSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +75,9 @@ public class EventControllerTest {
     @MockBean
     private HouseholdAuthService householdAuthService;
 
+    @MockBean
+    private PhotoCleanupService photoCleanupService;
+
     @BeforeEach
     void persistSessions() {
         when(visitorSessionRepository.save(any(VisitorSession.class)))
@@ -118,6 +122,7 @@ public class EventControllerTest {
 
         verify(minioService).uploadFile(imageFile,
                 "0123456789abcdef0123456789abcdef-image");
+        verify(photoCleanupService).submit(any());
         verify(minioService).uploadFile(audioFile,
                 "0123456789abcdef0123456789abcdef-visitor");
         verify(mqttGateway).sendToMqtt(anyString(), eq("doorbell/events"));
@@ -244,6 +249,7 @@ public class EventControllerTest {
 
         verify(minioService, never()).uploadFile(any(), any());
         verify(eventAlertService, never()).completeUpload(any(), any());
+        verify(photoCleanupService, never()).submit(any());
     }
 
     @Test
