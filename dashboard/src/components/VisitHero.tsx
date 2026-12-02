@@ -103,7 +103,7 @@ function OpenLink({ href }: { href: string }) {
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 px-3 first:pl-0">
+    <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-xs text-[#8b8b94]">{label}</dt>
       <dd className="truncate text-[15px] font-semibold tabular-nums text-zinc-100">{children}</dd>
     </div>
@@ -112,13 +112,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * Phones: when the visit started, how long it lasted, and whether anyone
- * replied, as three cells split by hairlines like the header readout, set
- * straight on the card rather than in a box of their own.
+ * replied, in three columns lined up like the Today card's counts, under a
+ * hairline and straight on the card rather than in a box of their own.
  */
 function VisitFacts({ session, live }: { session: VisitorSession; live: boolean }) {
   const replies = session.replies.length;
   return (
-    <dl className="-mx-4 grid grid-cols-3 divide-x divide-[#232327] border-t border-[#232327] px-4 pt-3.5 xl:hidden">
+    <dl className="-mx-4 grid grid-cols-3 gap-2 border-t border-[#232327] px-4 pt-3.5 xl:hidden">
       <Fact label="Started">{formatShortTime(session.startedAt)}</Fact>
       <Fact label={live ? 'So far' : 'Lasted'}>{formatLength(visitLengthMs(session))}</Fact>
       <Fact label="Replies">
