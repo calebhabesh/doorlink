@@ -59,7 +59,7 @@ flowchart LR
     E -->|Stored voice replies| B
 ```
 
-The firmware captures the image before joining Wi-Fi, then powers the camera down. Audio is turn-based: the visitor microphone and doorbell speaker do not run as a full-duplex call. The Raspberry Pi also runs Mosquitto for device commands.
+The firmware captures the image before joining Wi-Fi, then powers the camera down. Audio is turn-based: the visitor microphone and doorbell speaker do not run as a full-duplex call. The Raspberry Pi also runs Mosquitto for device commands. The gateway is best run on a device that is always on, which is why I chose a Raspberry Pi.
 
 ### Household alerts
 
