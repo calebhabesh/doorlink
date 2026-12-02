@@ -30,7 +30,7 @@ export default function AccessRequired() {
         <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-400">
           <ShieldX className="h-6 w-6" />
         </div>
-        <h1 className="text-2xl font-black">This device needs an invitation</h1>
+        <h1 className="text-2xl font-black">This Device Needs an Invitation</h1>
         <p className="mt-3 text-sm leading-6 text-zinc-400">
           Ask the household owner for a Doorlink enrollment link, then open it on this phone and browser. You only need to enroll once.
         </p>

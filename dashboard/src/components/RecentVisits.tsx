@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, History } from 'lucide-react';
+import CardTitle from './CardTitle';
 import type { VisitorSession } from '../lib/visitorSessions';
 import { formatShortTime } from '../lib/dateFormat';
 import { burstRange, collapseBursts, daySummary, formatRelative, groupByDay, isSessionLive, visitHref, type VisitRow } from '../lib/visits';
@@ -39,7 +40,7 @@ function VisitRowView({ session, now, isToday, selected, onSelect, variant, divi
         aria-label={`Visit at ${time}${live ? ', live now' : ''}`}
         className={`flex min-h-[72px] w-full items-center gap-3 px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${divider ? 'border-t border-[#1c1c20]' : ''} ${live ? 'bg-emerald-400/[0.06]' : ''}`}
       >
-        <VisitThumb session={session} live={live} className="h-14 w-14 rounded-xl" />
+        <VisitThumb session={session} live={live} badge className="h-14 w-14 rounded-xl" />
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           {timeLine}
           <VisitChips session={session} />
@@ -58,7 +59,7 @@ function VisitRowView({ session, now, isToday, selected, onSelect, variant, divi
         selected ? 'border-emerald-400/35 bg-emerald-400/[0.08]' : 'border-transparent hover:bg-white/[0.03]'
       }`}
     >
-      <VisitThumb session={session} live={live} className="h-12 w-16 rounded-[10px]" />
+      <VisitThumb session={session} live={live} badge className="h-12 w-16 rounded-[10px]" />
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         {timeLine}
         <VisitChips session={session} />
@@ -192,7 +193,7 @@ export default function RecentVisits({
     return (
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-base font-semibold">{onlyToday ? 'Earlier today' : 'Recent visits'}</h2>
+          <CardTitle icon={History} tone="emerald" size="md">{onlyToday ? 'Earlier Today' : 'Recent Visits'}</CardTitle>
           <Link href="/activity" className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-emerald-300 hover:text-emerald-200">See all</Link>
         </div>
         {groups.map((group) => (
@@ -218,7 +219,7 @@ export default function RecentVisits({
   return (
     <section className="flex flex-col gap-1 rounded-3xl border border-[#232327] bg-[#0c0c0e] px-3 pb-3 pt-5">
       <div className="flex items-center justify-between px-2.5 pb-1">
-        <h2 className="text-lg font-semibold">Recent visits</h2>
+        <CardTitle icon={History} tone="emerald">Recent Visits</CardTitle>
         <Link href="/activity" className="text-sm font-medium text-emerald-300 hover:text-emerald-200">View all</Link>
       </div>
       {groups.length === 0 && <p className="px-2.5 py-6 text-sm text-[#a1a1aa]">Saved visits will be listed here.</p>}

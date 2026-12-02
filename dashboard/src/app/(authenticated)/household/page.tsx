@@ -352,8 +352,8 @@ export default function HouseholdPage() {
           <section role="dialog" aria-modal="true" aria-labelledby="invite-title" className="w-full max-w-lg rounded-3xl border border-[#2c2c31] bg-[#111113] p-7 shadow-2xl animate-modal-enter">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[13px] font-semibold text-emerald-300">Single-use enrollment link</p>
-                <h2 id="invite-title" className="mt-1.5 text-xl font-bold">Send this to {invitation.name}</h2>
+                <p className="text-[13px] font-semibold text-emerald-300">Single-Use Enrollment Link</p>
+                <h2 id="invite-title" className="mt-1.5 text-xl font-bold">Send This to {invitation.name}</h2>
               </div>
               <button type="button" onClick={() => setInvitation(null)} aria-label="Close dialog" className="-mr-2 -mt-2 grid h-11 w-11 place-items-center rounded-lg text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400">
                 <X aria-hidden="true" />

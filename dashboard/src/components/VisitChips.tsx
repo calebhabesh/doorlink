@@ -64,7 +64,9 @@ export default function VisitChips({
         <Chip size={size} icon={<ImageIcon aria-hidden="true" className={`${icon} text-zinc-400`} />}>{plural(photoTotal, 'photo', 'photos')}</Chip>
       )}
       {isUnanswered(session) && <UnansweredTag size={size} />}
-      {showEmpty && <span className={`${size === 'md' ? 'text-sm' : 'text-[13px]'} text-[#8b8b94]`}>{emptyLabel}</span>}
+      {showEmpty && (presses
+        ? <Chip size={size} icon={<Bell aria-hidden="true" className={`${icon} text-zinc-400`} />}>{emptyLabel}</Chip>
+        : <span className={`${size === 'md' ? 'text-sm' : 'text-[13px]'} text-[#8b8b94]`}>{emptyLabel}</span>)}
     </span>
   );
 }

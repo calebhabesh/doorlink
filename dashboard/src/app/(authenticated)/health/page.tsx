@@ -201,7 +201,7 @@ function FirmwareSection({ firmware }: { firmware?: FirmwareHealth }) {
   }[firmwareState(firmware)];
 
   return (
-    <SectionCard icon={<Download className="w-5 h-5 text-sky-400" />} title="Firmware updates">
+    <SectionCard icon={<Download className="w-5 h-5 text-sky-400" />} title="Firmware Updates">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="Running" value={running ?? 'Not reported'} />
         <Metric
@@ -268,7 +268,7 @@ function BatterySection({ metrics, error }: { metrics: DeviceMetricsData | null;
         </div>
       )}
 
-      <h3 className="mb-1 text-[15px] font-semibold text-zinc-200">Battery voltage at each wake</h3>
+      <h3 className="mb-1 text-[15px] font-semibold text-zinc-200">Battery Voltage at Each Wake</h3>
       <p className="mb-3 text-[13px] text-[#a1a1aa]">Sampled before Wi-Fi, camera, or speaker load. Gaps between lines are detected charges.</p>
       <BatteryHistoryChart
         readings={battery.readings}
@@ -279,12 +279,12 @@ function BatterySection({ metrics, error }: { metrics: DeviceMetricsData | null;
 
       {completed.length > 0 && (
         <div className="mt-6 overflow-x-auto">
-          <h3 className="mb-2 text-[15px] font-semibold text-zinc-200">Previous charges</h3>
+          <h3 className="mb-2 text-[15px] font-semibold text-zinc-200">Previous Charges</h3>
           <table className="w-full text-sm text-left whitespace-nowrap">
             <thead className="text-[13px] text-[#a1a1aa]">
               <tr>
                 <th className="py-2 pr-4 font-medium">Started</th>
-                <th className="py-2 pr-4 font-medium">Last reading</th>
+                <th className="py-2 pr-4 font-medium">Last Reading</th>
                 <th className="py-2 pr-4 font-medium text-right">Days</th>
                 <th className="py-2 pr-4 font-medium text-right">Voltage</th>
                 <th className="py-2 font-medium text-right">Presses</th>
@@ -342,7 +342,7 @@ function BatterySection({ metrics, error }: { metrics: DeviceMetricsData | null;
 function PhotoDeliverySection({ metrics, error }: { metrics: DeviceMetricsData | null; error: boolean }) {
   const icon = <Camera className="w-5 h-5 text-sky-400" />;
   return (
-    <SectionCard icon={icon} title="Photo delivery">
+    <SectionCard icon={icon} title="Photo Delivery">
       {!metrics ? (
         <p className="text-sm text-zinc-300">{error ? 'Photo delivery metrics are unavailable.' : 'Loading photo delivery…'}</p>
       ) : (

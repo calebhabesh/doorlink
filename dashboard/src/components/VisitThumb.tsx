@@ -1,10 +1,22 @@
-import { Camera } from 'lucide-react';
+import { Bell, Camera, Mic, Radio } from 'lucide-react';
 import type { VisitorSession } from '../lib/visitorSessions';
 import { getSessionCoverImage } from '../lib/visitorSessions';
+import { visitKind, type VisitKind } from '../lib/visits';
 import VisitorPhoto from './VisitorPhoto';
 
-/** A visit's cover photo in a sized box, with an optional live dot. */
-export function VisitThumb({ session, className, live = false }: { session: VisitorSession; className: string; live?: boolean }) {
+const KIND_BADGE: Record<VisitKind, { icon: typeof Bell; className: string }> = {
+  unanswered: { icon: Mic, className: 'bg-amber-400 text-zinc-950' },
+  replied: { icon: Radio, className: 'bg-sky-400 text-zinc-950' },
+  press: { icon: Bell, className: 'bg-zinc-700 text-zinc-100' },
+};
+
+/**
+ * A visit's cover photo in a sized box, with an optional live dot and a
+ * corner badge for the visit's kind (see visitKind). The badge repeats what
+ * the chips say, so it is hidden from screen readers.
+ */
+export function VisitThumb({ session, className, live = false, badge = false }: { session: VisitorSession; className: string; live?: boolean; badge?: boolean }) {
+  const kind = KIND_BADGE[visitKind(session)];
   const cover = getSessionCoverImage(session);
   return (
     <span className={`relative shrink-0 overflow-hidden bg-zinc-800 ${className}`}>
@@ -12,6 +24,11 @@ export function VisitThumb({ session, className, live = false }: { session: Visi
         ? <VisitorPhoto imageKey={cover.imageKey} cleanImageKey={cover.cleanImageKey} alt="" />
         : <span className="absolute inset-0 grid place-items-center text-zinc-500"><Camera aria-hidden="true" className="h-4 w-4" /></span>}
       {live && <span aria-hidden="true" className="absolute right-[5px] top-[5px] h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.3)]" />}
+      {badge && (
+        <span aria-hidden="true" className={`absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full shadow-[0_0_0_2px_#0c0c0e] ${kind.className}`}>
+          <kind.icon className="h-3 w-3" strokeWidth={2.5} />
+        </span>
+      )}
     </span>
   );
 }

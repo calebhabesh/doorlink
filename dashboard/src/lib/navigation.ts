@@ -27,7 +27,7 @@ export const NAV_ROUTES: NavRoute[] = [
     description: 'Every visit, grouped by day. Event Log and Calendar in one place.',
   },
   {
-    label: 'System health',
+    label: 'System Health',
     shortLabel: 'Health',
     href: '/health',
     icon: Activity,

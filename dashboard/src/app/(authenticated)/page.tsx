@@ -1,23 +1,25 @@
 'use client';
 
 import { useState } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, MessagesSquare } from 'lucide-react';
+import CardTitle from '../../components/CardTitle';
 import ConversationThread from '../../components/ConversationThread';
 import RecentVisits from '../../components/RecentVisits';
 import TodayCard from '../../components/TodayCard';
 import VisitHero from '../../components/VisitHero';
 import { visitHref } from '../../lib/visits';
+import { coveredSince } from '../../lib/activity';
 import { useSessionContext } from '../../context/SessionContext';
 import { useNow } from '../../lib/useNow';
 
 function EmptyHero({ loading, error }: { loading: boolean; error: string | null }) {
   return (
     <article className="overflow-hidden rounded-[22px] border border-[#232327] bg-[#0c0c0e] xl:rounded-3xl">
-      <div className="relative grid aspect-[4/3] place-items-center bg-zinc-900 px-6 text-center xl:aspect-[16/10]">
+      <div className="relative grid aspect-[4/3] place-items-center bg-zinc-900 px-6 text-center xl:aspect-auto xl:h-[clamp(300px,calc(100vh-560px),460px)]">
         <div>
           <Camera aria-hidden="true" className={`mx-auto mb-3 h-9 w-9 text-zinc-500 ${loading ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
           <p className="text-lg font-semibold text-zinc-200">
-            {loading ? 'Loading recent visits' : error ? 'Visit history unavailable' : 'No visits yet'}
+            {loading ? 'Loading Recent Visits' : error ? 'Visit History Unavailable' : 'No Visits Yet'}
           </p>
           <p className="mx-auto mt-2 max-w-md text-sm text-[#a1a1aa]">
             {error
@@ -37,6 +39,7 @@ export default function Home() {
     setActiveSessionId,
     isLoadingSessions,
     sessionError,
+    hasOlderSessions,
   } = useSessionContext();
   const now = useNow(1000);
   const [picked, setPicked] = useState<{ sessionId: string; imageKey: string } | null>(null);
@@ -69,7 +72,7 @@ export default function Home() {
         {/* Phones read the conversation on the visit page. */}
         <section className="hidden flex-col gap-[18px] rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6 xl:flex">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Conversation</h2>
+            <CardTitle icon={MessagesSquare} tone="sky">Conversation</CardTitle>
             <div aria-hidden="true" className="flex gap-4 text-[13px] text-[#a1a1aa]">
               <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" />Visitor</span>
               <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" />You</span>
@@ -80,7 +83,7 @@ export default function Home() {
       </div>
 
       <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 xl:gap-6">
-        <TodayCard sessions={sessions} now={now} />
+        <TodayCard sessions={sessions} now={now} since={coveredSince(sessions, hasOlderSessions)} />
         <div className="hidden xl:block">
           <RecentVisits sessions={sessions} now={now} selectedId={session.sessionId} heroId={session.sessionId} onSelect={select} variant="desktop" />
         </div>

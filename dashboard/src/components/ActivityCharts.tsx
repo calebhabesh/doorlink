@@ -10,6 +10,8 @@ import {
   type HeatCalendar,
 } from '../lib/activity';
 import { plural } from '../lib/visits';
+import { CalendarDays, Clock } from 'lucide-react';
+import CardTitle from './CardTitle';
 import HourBars from './HourBars';
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -54,8 +56,8 @@ export function HeatCalendarCard({
 
   return (
     <section className="flex flex-col gap-4 rounded-3xl border border-[#232327] bg-[#0c0c0e] p-[22px]">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">Last 30 days</h2>
+      <div className="flex items-center justify-between gap-2">
+        <CardTitle icon={CalendarDays} tone="emerald">Last 30 Days</CardTitle>
         <span className="text-[13px] tabular-nums text-[#a1a1aa]">{formatDayRange(calendar.dataStart, now)}</span>
       </div>
 
@@ -125,8 +127,8 @@ export function TimeOfDayCard({ calendar, now }: { calendar: HeatCalendar; now: 
 
   return (
     <section className="flex flex-col gap-3 rounded-3xl border border-[#232327] bg-[#0c0c0e] p-[22px]">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">Time of day</h2>
+      <div className="flex items-center justify-between gap-2">
+        <CardTitle icon={Clock} tone="amber">Time of Day</CardTitle>
         <span className="text-[13px] tabular-nums text-[#a1a1aa]">{rangeLabel}</span>
       </div>
       <p className="text-sm text-zinc-300">
@@ -164,9 +166,9 @@ export function WeekStrip({
   const firstLoaded = days.find((day) => !day.notLoaded) ?? days.at(-1)!;
 
   return (
-    <section aria-label="This week" className="flex flex-col gap-2.5 pb-1.5">
+    <section aria-label="This Week" className="flex flex-col gap-2.5 pb-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold">This week · <span className="tabular-nums">{plural(total, 'visit', 'visits')}</span></span>
+        <span className="text-sm font-semibold">This Week · <span className="tabular-nums">{plural(total, 'visit', 'visits')}</span></span>
         <span className="text-[13px] tabular-nums text-[#a1a1aa]">{formatDayRange(partial ? firstLoaded.midnight : days[0].midnight, now)}</span>
       </div>
       <div className="grid grid-cols-7 gap-1.5">

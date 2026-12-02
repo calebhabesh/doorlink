@@ -73,7 +73,7 @@ function TableVisitRow({ session, now, isToday }: { session: VisitorSession; now
   return (
     <div className={`${COLUMNS} relative border-b border-[#1c1c20] px-5 py-2.5 transition-colors hover:bg-white/[0.025] ${live ? 'bg-emerald-400/[0.05]' : ''}`}>
       <span className="flex min-w-0 items-center gap-3.5">
-        <VisitThumb session={session} live={live} className="h-12 w-[72px] rounded-[10px]" />
+        <VisitThumb session={session} live={live} badge className="h-12 w-[72px] rounded-[10px]" />
         <TimeCell session={session} now={now} isToday={isToday} mobile={false} />
       </span>
       <span className={`text-right text-[15px] font-medium tabular-nums ${session.pressCount > 1 ? 'text-zinc-100' : 'text-[#a1a1aa]'}`}>{session.pressCount}<span className="sr-only"> {session.pressCount === 1 ? 'press' : 'presses'},</span></span>
@@ -198,7 +198,7 @@ function MobileVisitRow({ session, now, isToday, divider }: { session: VisitorSe
       aria-label={`Visit at ${formatShortTime(session.startedAt)}${live ? ', live now' : ''}`}
       className={`flex min-h-[72px] items-center gap-3 px-3.5 py-2.5 text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${divider ? 'border-t border-[#1c1c20]' : ''} ${live ? 'bg-emerald-400/[0.06]' : ''}`}
     >
-      <VisitThumb session={session} live={live} className="h-14 w-14 rounded-xl" />
+      <VisitThumb session={session} live={live} badge className="h-14 w-14 rounded-xl" />
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <TimeCell session={session} now={now} isToday={isToday} mobile />
         <VisitChips session={session} photos={false} />

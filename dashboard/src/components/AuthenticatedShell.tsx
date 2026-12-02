@@ -101,7 +101,7 @@ export default function AuthenticatedShell({
                   <Bell aria-hidden="true" className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-[15px] font-semibold text-zinc-100">New visitor at the door</p>
+                  <p className="truncate text-[15px] font-semibold text-zinc-100">New Visitor at the Door</p>
                   <p className="text-[13px] text-[#a1a1aa] tabular-nums">
                     {newVisitorNotice.pressCount} {newVisitorNotice.pressCount === 1 ? 'press' : 'presses'} · {formatShortTime(newVisitorNotice.startedAt)}
                   </p>

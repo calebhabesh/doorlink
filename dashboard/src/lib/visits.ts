@@ -28,6 +28,18 @@ export function isUnanswered(session: VisitorSession): boolean {
   return session.recordingCount > 0 && session.replies.length === 0;
 }
 
+/**
+ * What a visit's colour and icon show in lists: a message still waiting for a
+ * reply (amber), a visit you replied to (sky), or presses only (grey).
+ */
+export type VisitKind = 'unanswered' | 'replied' | 'press';
+
+export function visitKind(session: VisitorSession): VisitKind {
+  if (isUnanswered(session)) return 'unanswered';
+  if (session.replies.length > 0) return 'replied';
+  return 'press';
+}
+
 /** One press, no message, no reply. */
 export function isPressOnly(session: VisitorSession): boolean {
   return session.pressCount <= 1 && session.recordingCount === 0 && session.replies.length === 0;
@@ -242,11 +254,11 @@ export function statsForDay(sessions: VisitorSession[], day: number): DayStats {
 // ---------------------------------------------------------------------------
 // Visit page heading
 
-/** "6:40 PM visit" and "Today · live" / "Mon, Nov 30 · ended" for the visit page headers. */
+/** "6:40 PM Visit" and "Today · live" / "Mon, Nov 30 · ended" for the visit page headers. */
 export function visitHeading(session: VisitorSession, now: number): { title: string; status: string; live: boolean } {
   const live = isSessionLive(session, now);
   const date = new Date(session.startedAt);
   const title = dayTitle(date, now);
   const day = title === 'Today' || title === 'Yesterday' ? title : shortDateFormat.format(date);
-  return { title: `${formatShortTime(date)} visit`, status: `${day} · ${live ? 'live' : 'ended'}`, live };
+  return { title: `${formatShortTime(date)} Visit`, status: `${day} · ${live ? 'live' : 'ended'}`, live };
 }

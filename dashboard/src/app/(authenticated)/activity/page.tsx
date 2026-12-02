@@ -166,7 +166,7 @@ export default function ActivityPage() {
   );
 
   if (desktop === null || now === null || !view) {
-    return <Notice title="Loading visits…" />;
+    return <Notice title="Loading Visits…" />;
   }
 
   const hasNarrowing = Boolean(search || day || filter !== 'all');
@@ -176,9 +176,9 @@ export default function ActivityPage() {
 
   const listState = (() => {
     if (sessions.length === 0) {
-      if (isLoadingSessions) return <Notice title="Loading visits…" />;
-      if (sessionError) return <Notice title="Visit history unavailable" detail="Cannot reach the gateway. Retrying automatically." />;
-      return <Notice title="No visits yet" detail="Each doorbell press will be listed here." />;
+      if (isLoadingSessions) return <Notice title="Loading Visits…" />;
+      if (sessionError) return <Notice title="Visit History Unavailable" detail="Cannot reach the gateway. Retrying automatically." />;
+      return <Notice title="No Visits Yet" detail="Each doorbell press will be listed here." />;
     }
     if (view.shown.length === 0) {
       return (

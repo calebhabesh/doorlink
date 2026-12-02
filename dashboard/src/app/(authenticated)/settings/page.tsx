@@ -93,7 +93,7 @@ export default function Settings() {
           <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6">
             <h2 className="mb-5 flex items-center gap-2.5 text-lg font-semibold">
               <HardDrive aria-hidden="true" className="h-5 w-5 text-emerald-400" />
-              Storage and retention
+              Storage and Retention
             </h2>
 
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

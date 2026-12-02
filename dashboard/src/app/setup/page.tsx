@@ -80,7 +80,7 @@ export default function SetupPage() {
       <section className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-900/70 p-8 shadow-2xl">
         <LogoIcon className="mb-6 h-14 w-14" />
         <div className="mb-3 flex items-center gap-3 text-emerald-400"><KeyRound className="h-5 w-5" /><span className="text-xs font-black uppercase tracking-[0.2em]">One-time setup</span></div>
-        <h1 className="text-3xl font-black">Create the household owner</h1>
+        <h1 className="text-3xl font-black">Create the Household Owner</h1>
         <p className="mt-3 text-sm leading-6 text-zinc-400">Enter the bootstrap token configured on the gateway. This browser becomes your first revocable device.</p>
         <form onSubmit={submit} className="mt-7 space-y-4">
           <Field name="name" label="Your name" autoComplete="name" required />

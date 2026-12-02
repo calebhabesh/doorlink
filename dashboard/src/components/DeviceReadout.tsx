@@ -130,7 +130,7 @@ export default function DeviceReadout({ now }: { now: number | null }) {
           </span>
         ) : <span className={missingClass}>{NOT_REPORTED}</span>}
       </Cell>
-      <Cell label="Last wake" last>
+      <Cell label="Last Wake" last>
         {lastWake
           ? <span className={valueClass}>{lastWake}</span>
           : <span className={missingClass}>{NOT_REPORTED}</span>}

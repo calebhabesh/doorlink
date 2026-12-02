@@ -14,8 +14,8 @@ const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 's
 
 /** "2 presses · 1 voice message", leaving out zero counts. */
 export function visitTitle(session: VisitorSession): string {
-  const parts = [plural(Math.max(1, session.pressCount), 'press', 'presses')];
-  if (session.recordingCount > 0) parts.push(plural(session.recordingCount, 'voice message', 'voice messages'));
+  const parts = [plural(Math.max(1, session.pressCount), 'Press', 'Presses')];
+  if (session.recordingCount > 0) parts.push(plural(session.recordingCount, 'Voice Message', 'Voice Messages'));
   return parts.join(' · ');
 }
 
@@ -131,7 +131,7 @@ export default function VisitHero({
 
   return (
     <article className="overflow-hidden rounded-[22px] border border-[#232327] bg-[#0c0c0e] xl:rounded-3xl">
-      <div className="relative aspect-[4/3] w-full bg-zinc-900 xl:aspect-[16/10]">
+      <div className="relative aspect-[4/3] w-full bg-zinc-900 xl:aspect-auto xl:h-[clamp(300px,calc(100vh-560px),460px)]">
         {photo
           ? (
             <VisitorPhoto
@@ -188,7 +188,7 @@ export default function VisitHero({
         <div className="min-w-0">
           {live
             ? <p className="mb-1 text-[13px] font-semibold text-emerald-400 xl:mb-1.5">At the door now</p>
-            : <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">{isLatest ? 'Latest visit' : 'Earlier visit'}</p>}
+            : <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">{isLatest ? 'Latest Visit' : 'Earlier Visit'}</p>}
           <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]">{visitTitle(session)}</h2>
           <p className="mt-1.5 text-sm text-[#a1a1aa] xl:mt-2">{visitSubtitle(session, now)}</p>
         </div>

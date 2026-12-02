@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Info, MessagesSquare } from 'lucide-react';
+import CardTitle from '../../../../components/CardTitle';
 import type { VisitorSession } from '../../../../lib/visitorSessions';
 import { getSessionImages } from '../../../../lib/visitorSessions';
 import { useSessionContext } from '../../../../context/SessionContext';
@@ -268,7 +269,7 @@ function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSe
           <VisitHero session={session} now={now} isLatest={isLatest} photoKey={photoKey} onPhotoChange={setPhotoKey} />
           <section className="flex flex-col gap-[18px] rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Conversation</h2>
+              <CardTitle icon={MessagesSquare} tone="sky">Conversation</CardTitle>
               <div aria-hidden="true" className="flex gap-4 text-[13px] text-[#a1a1aa]">
                 <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" />Visitor</span>
                 <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" />You</span>
@@ -279,7 +280,7 @@ function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSe
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-6 xl:max-w-[420px]">
           <section className="flex flex-col gap-2 rounded-3xl border border-[#232327] bg-[#0c0c0e] px-[22px] pb-4 pt-5">
-            <h2 className="text-lg font-semibold">Visit details</h2>
+            <CardTitle icon={Info} tone="violet">Visit Details</CardTitle>
             <VisitDetails session={session} now={now} />
           </section>
           <div className="px-1"><Neighbours sessions={sessions} session={session} /></div>
@@ -310,16 +311,16 @@ export default function VisitPage() {
     if (missing && hasOlderSessions && !isLoadingOlderSessions) void loadOlderSessions();
   }, [missing, hasOlderSessions, isLoadingOlderSessions, loadOlderSessions]);
 
-  if (now === null || desktop === null) return <Notice title="Loading visit…" />;
+  if (now === null || desktop === null) return <Notice title="Loading Visit…" />;
 
   if (!session) {
     const searching = isLoadingSessions || isLoadingOlderSessions || (missing && hasOlderSessions);
     const body = searching
-      ? <Notice title="Loading visit…" />
+      ? <Notice title="Loading Visit…" />
       : sessionError && sessions.length === 0
-        ? <Notice title="Visit history unavailable" detail="Cannot reach the gateway. Retrying automatically." />
+        ? <Notice title="Visit History Unavailable" detail="Cannot reach the gateway. Retrying automatically." />
         : (
-          <Notice title="Visit not found" detail="No saved visit has this ID. Check the link, or find the visit in Activity.">
+          <Notice title="Visit Not Found" detail="No saved visit has this ID. Check the link, or find the visit in Activity.">
             <Link href="/activity" className="mt-4 inline-flex h-10 items-center rounded-[10px] border border-[#2c2c31] px-4 text-sm font-semibold text-zinc-200 hover:bg-[#151518] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
               Go to Activity
             </Link>
