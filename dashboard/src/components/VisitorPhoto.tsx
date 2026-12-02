@@ -20,9 +20,11 @@
  * - alt: alt text.
  * - className: extra classes for the image layers, e.g. a hover zoom.
  * - priority: load eagerly; use it for the main photo on a page.
- * - showOriginalToggle: adds a "Show original" / "Show cleaned" button in the
- *   bottom-left corner when a cleaned copy differs from the original. Do not
- *   use it inside a clickable thumbnail: a button cannot nest in a button.
+ * - showOriginalToggle: adds a "Show original" / "Show cleaned" button when a
+ *   cleaned copy differs from the original. Do not use it inside a clickable
+ *   thumbnail: a button cannot nest in a button.
+ * - toggleClassName: the button's position classes, replacing the default
+ *   "bottom-4 left-4", e.g. "bottom-4 right-4".
  * - onLoad: called the first time any version of the photo finishes loading.
  */
 
@@ -40,6 +42,7 @@ interface VisitorPhotoProps {
   className?: string;
   priority?: boolean;
   showOriginalToggle?: boolean;
+  toggleClassName?: string;
   onLoad?: () => void;
 }
 
@@ -50,6 +53,7 @@ export default function VisitorPhoto({
   className = '',
   priority = false,
   showOriginalToggle = false,
+  toggleClassName = 'bottom-4 left-4',
   onLoad,
 }: VisitorPhotoProps) {
   const hasCleaned = Boolean(cleanImageKey && cleanImageKey !== imageKey);
@@ -114,7 +118,7 @@ export default function VisitorPhoto({
             event.stopPropagation();
             setShowOriginal((value) => !value);
           }}
-          className="absolute bottom-4 left-4 rounded-full border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-zinc-300 backdrop-blur hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          className={`absolute ${toggleClassName} h-[30px] rounded-full bg-[rgba(9,9,11,0.72)] px-3 text-xs font-semibold text-zinc-200 backdrop-blur hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
         >
           {showOriginal ? 'Show cleaned' : 'Show original'}
         </button>
