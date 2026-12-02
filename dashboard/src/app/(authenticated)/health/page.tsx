@@ -4,43 +4,8 @@ import { useEffect, useState } from 'react';
 import { Activity, BatteryMedium, Camera, Cpu, Database, Download, HardDrive, Radio, Server } from 'lucide-react';
 import BatteryHistoryChart, { type BatteryReadingPoint } from '../../../components/BatteryHistoryChart';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/dateFormat';
-
-type ComponentStatus = 'UP' | 'DOWN' | 'UNKNOWN';
-
-interface SystemHealthData {
-  checkedAt: string;
-  gateway: { status: ComponentStatus; uptimeSeconds: number };
-  database: { status: ComponentStatus; detail: string };
-  storage: { status: ComponentStatus; detail: string };
-  mqtt: { status: ComponentStatus; lastChangedAt?: string | null };
-  device: {
-    status: 'KNOWN' | 'UNKNOWN';
-    deviceId?: string | null;
-    lastSeen?: string | null;
-    firmwareVersion?: string | null;
-    lastEventType?: string | null;
-    lastEventId?: string | null;
-    wifiRssiDbm?: number | null;
-    batteryMillivolts?: number | null;
-    batteryPercentageEstimate?: number | null;
-    batteryReportedAt?: string | null;
-    batteryStatus: 'NOT_REPORTED' | 'REPORTED';
-  };
-  firmware?: FirmwareHealth;
-}
-
-interface FirmwareHealth {
-  runningVersion?: string | null;
-  publishedVersion?: number | null;
-  publishedBuiltAt?: string | null;
-  publishedCommit?: string | null;
-  lastCheckAt?: string | null;
-  rolledBackVersion?: number | null;
-  lastResult?: 'installed' | 'failed' | 'rolled_back' | null;
-  lastResultDetail?: string | null;
-  lastResultVersion?: number | null;
-  lastResultAt?: string | null;
-}
+import { firmwareState, type FirmwareHealth } from '../../../lib/systemHealth';
+import { useSessionContext } from '../../../context/SessionContext';
 
 interface ChargeCycle {
   index: number;
@@ -108,24 +73,11 @@ function StatusBadge({ status }: { status?: string }) {
 }
 
 export default function SystemHealth() {
-  const [health, setHealth] = useState<SystemHealthData | null>(null);
-  const [error, setError] = useState(false);
+  const { systemHealth: health, systemHealthError: error } = useSessionContext();
   const [metrics, setMetrics] = useState<DeviceMetricsData | null>(null);
   const [metricsError, setMetricsError] = useState(false);
 
   useEffect(() => {
-    const fetchHealth = async () => {
-      try {
-        const response = await fetch('/api/system/health', { cache: 'no-store' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        setHealth(await response.json() as SystemHealthData);
-        setError(false);
-      } catch (fetchError) {
-        console.error('Failed to fetch health data', fetchError);
-        setError(true);
-      }
-    };
-
     const fetchMetrics = async () => {
       try {
         const response = await fetch('/api/system/device-metrics', { cache: 'no-store' });
@@ -138,14 +90,9 @@ export default function SystemHealth() {
       }
     };
 
-    void fetchHealth();
     void fetchMetrics();
-    const interval = setInterval(fetchHealth, 30000);
     const metricsInterval = setInterval(fetchMetrics, 60000);
-    return () => {
-      clearInterval(interval);
-      clearInterval(metricsInterval);
-    };
+    return () => clearInterval(metricsInterval);
   }, []);
 
   const gatewayStatus = error ? 'DOWN' : health?.gateway.status;
@@ -253,10 +200,12 @@ function firmwareResultText(firmware: FirmwareHealth) {
 function FirmwareSection({ firmware }: { firmware?: FirmwareHealth }) {
   const running = firmware?.runningVersion ?? null;
   const published = firmware?.publishedVersion ?? null;
-  let state = 'No release published';
-  if (published !== null && running === String(published)) state = 'Up to date';
-  else if (published !== null && firmware?.rolledBackVersion === published) state = `v${published} rolled back; publish a new version to retry`;
-  else if (published !== null) state = `v${published} waiting for the next press`;
+  const state = {
+    none: 'No release published',
+    'up-to-date': 'Up to date',
+    'rolled-back': `v${published} rolled back; publish a new version to retry`,
+    waiting: `v${published} waiting for the next press`,
+  }[firmwareState(firmware)];
 
   return (
     <SectionCard icon={<Download className="w-5 h-5 text-sky-400" />} title="Firmware Updates">

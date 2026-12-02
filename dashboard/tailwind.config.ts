@@ -11,6 +11,8 @@ const config: Config = {
     extend: {
       fontFamily: {
         grotesk: ["var(--font-geist-sans)", "sans-serif"],
+        sans: ["var(--font-geist-sans)", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        mono: ["var(--font-geist-mono)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       colors: {
         background: "var(--background)",
@@ -60,7 +62,9 @@ const config: Config = {
         'flash-event': 'flash 0.5s ease-out forwards',
         'slide-in': 'slideIn 0.3s ease-out forwards',
         'fade-out': 'fadeOut 0.5s ease-in forwards',
-        'page-enter': 'pageEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+        // No `forwards`: a transform kept after the animation would make the page
+        // wrapper the containing block for position: fixed (the visit page's reply dock).
+        'page-enter': 'pageEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
         'fade-in': 'fadeIn 0.25s ease-out forwards',
         'slide-in-right': 'slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
         'slide-in-left': 'slideInLeft 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
@@ -74,7 +78,12 @@ const config: Config = {
         '.bg-grid': {
           'background-image': 'linear-gradient(to right, rgba(255, 255, 255, 0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.1) 1px, transparent 1px)',
           'background-size': '40px 40px',
-        }
+        },
+        // Design texture for the content area. Decoration only: nothing aligns to it.
+        '.bg-grid-texture': {
+          'background-image': 'linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px)',
+          'background-size': '40px 40px',
+        },
       })
     })
   ],

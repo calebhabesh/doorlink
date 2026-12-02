@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Settings as SettingsIcon, HardDrive, ChevronDown } from 'lucide-react';
+import { Settings as SettingsIcon, HardDrive, ChevronDown, LogOut } from 'lucide-react';
+import { useSignOut } from '../../../lib/useSignOut';
 
 interface SystemSettings {
   id?: number;
@@ -14,6 +15,7 @@ export default function Settings() {
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const signOut = useSignOut();
   const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -129,6 +131,16 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      {/* The desktop sidebar has Sign out; on phones the tab bar has no room for it. */}
+      <button
+        type="button"
+        onClick={() => void signOut()}
+        className="mt-8 inline-flex h-11 items-center gap-3 self-start rounded-xl border border-[#2c2c31] px-4 text-[15px] font-medium text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 xl:hidden"
+      >
+        <LogOut aria-hidden="true" className="h-[18px] w-[18px]" />
+        Sign out
+      </button>
     </div>
   );
 }

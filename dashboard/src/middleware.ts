@@ -141,7 +141,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
     return response;
   }
 
-  // Any other protected route (e.g. /, /events, /calendar, /health, /settings, /household)
+  // Any other protected route (e.g. /, /activity, /health, /settings, /household)
   const destination = needsBootstrap ? '/setup' : '/access';
   return redirectWithCookieCleanup(request, destination);
 }

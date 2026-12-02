@@ -5,6 +5,13 @@ const nextConfig = {
     async headers() {
         return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }] }];
     },
+    // Event Log and Calendar were merged into Activity.
+    async redirects() {
+        return [
+            { source: '/events', destination: '/activity', permanent: false },
+            { source: '/calendar', destination: '/activity', permanent: false },
+        ];
+    },
     images: {
         remotePatterns: [
             {

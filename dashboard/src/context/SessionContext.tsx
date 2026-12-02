@@ -7,6 +7,7 @@ import {
   upsertSession,
   reconcileSnapshot,
 } from '../lib/visitorSessions';
+import type { SystemHealthData } from '../lib/systemHealth';
 
 export type StreamConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
@@ -21,10 +22,17 @@ interface SessionContextType {
   activeSessionId: string | null;
   setActiveSessionId: (id: string | null) => void;
   connectionStatus: StreamConnectionStatus;
-  batteryPercentage: number | undefined;
+  /** Latest /api/system/health payload, polled every 30 s; null until the first response. */
+  systemHealth: SystemHealthData | null;
+  systemHealthError: boolean;
   isLoadingSessions: boolean;
   sessionError: string | null;
   refreshSessions: () => Promise<void>;
+  /** False once the gateway returned fewer visits than asked for (every saved visit is loaded) or the 1000 cap is reached. */
+  hasOlderSessions: boolean;
+  isLoadingOlderSessions: boolean;
+  /** Ask the gateway for 100 more visits than are loaded now. */
+  loadOlderSessions: () => Promise<void>;
   newVisitorNotice: NewVisitorNotice | null;
   clearNewVisitorNotice: () => void;
   dismissNoticeAndSelect: (sessionId: string) => void;
@@ -41,6 +49,9 @@ const SessionContext = createContext<SessionContextType | null>(null);
 
 const API_BASE_URL = '/api/events';
 const SESSIONS_INITIAL_LIMIT = 100;
+const SESSIONS_PAGE = 100;
+// The gateway clamps `size` to 1000.
+const SESSIONS_MAX_LIMIT = 1000;
 const HISTORY_RETRY_DELAY_MS = 5000;
 const STREAM_RETRY_DELAY_MS = 3000;
 const STREAM_STALL_TIMEOUT_MS = 25000;
@@ -72,10 +83,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<VisitorSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<StreamConnectionStatus>('connecting');
-  const [batteryPercentage, setBatteryPercentage] = useState<number | undefined>();
+  const [systemHealth, setSystemHealth] = useState<SystemHealthData | null>(null);
+  const [systemHealthError, setSystemHealthError] = useState(false);
   const [isLoadingSessions, setIsLoadingSessions] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [newVisitorNotice, setNewVisitorNotice] = useState<NewVisitorNotice | null>(null);
+  const [hasOlderSessions, setHasOlderSessions] = useState(true);
+  const [isLoadingOlderSessions, setIsLoadingOlderSessions] = useState(false);
+  const sessionLimitRef = useRef(SESSIONS_INITIAL_LIMIT);
+  const reloadAfterInFlightRef = useRef<Array<() => void>>([]);
   const [presentationSince] = useState(readPresentationSince);
 
   // Preserved filters for Event Log across navigation
@@ -109,19 +125,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSessions([]);
     setActiveSessionId(null);
     setConnectionStatus('disconnected');
-    setBatteryPercentage(undefined);
+    setSystemHealth(null);
     setNewVisitorNotice(null);
+    sessionLimitRef.current = SESSIONS_INITIAL_LIMIT;
+    setHasOlderSessions(true);
     setEventLogSearch('');
     setEventLogDate('');
   }, []);
 
-  const loadSessionHistory = useCallback(async () => {
-    if (historyLoadInFlightRef.current) return;
+  const loadSessionHistory = useCallback(async (): Promise<void> => {
+    if (historyLoadInFlightRef.current) {
+      // A load is running, possibly with a smaller limit. Run again after it.
+      return new Promise((resolve) => { reloadAfterInFlightRef.current.push(resolve); });
+    }
     historyLoadInFlightRef.current = true;
     inFlightBufferRef.current = [];
+    const limit = sessionLimitRef.current;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/sessions?size=${SESSIONS_INITIAL_LIMIT}`, {
+      const response = await fetch(`${API_BASE_URL}/sessions?size=${limit}`, {
         cache: 'no-store',
       });
       if (!response.ok) throw new Error(`Session history returned ${response.status}`);
@@ -135,6 +157,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return reconciled;
       });
 
+      setHasOlderSessions(data.length >= limit && limit < SESSIONS_MAX_LIMIT);
       // Default activeSessionId to the latest session if not already selected
       setActiveSessionId((current) => current ?? data[0]?.sessionId ?? null);
       setSessionError(null);
@@ -148,32 +171,47 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       retryTimerRef.current = window.setTimeout(loadSessionHistory, HISTORY_RETRY_DELAY_MS);
     } finally {
       historyLoadInFlightRef.current = false;
+      const waiting = reloadAfterInFlightRef.current;
+      reloadAfterInFlightRef.current = [];
+      if (waiting.length > 0 && !unmountedRef.current) {
+        void loadSessionHistory().finally(() => waiting.forEach((resolve) => resolve()));
+      }
     }
   }, []);
 
-  // Poll device battery telemetry
+  const loadOlderSessions = useCallback(async () => {
+    sessionLimitRef.current = Math.min(SESSIONS_MAX_LIMIT, sessionLimitRef.current + SESSIONS_PAGE);
+    setIsLoadingOlderSessions(true);
+    try {
+      await loadSessionHistory();
+    } finally {
+      setIsLoadingOlderSessions(false);
+    }
+  }, [loadSessionHistory]);
+
+  // Poll gateway and device health for the header readout and the Health page
   useEffect(() => {
     let cancelled = false;
-    const loadBattery = async () => {
+    const loadHealth = async () => {
       try {
         const response = await fetch('/api/system/health', { cache: 'no-store' });
-        if (!response.ok) return;
-        const data = await response.json() as {
-          device?: { batteryPercentageEstimate?: number | null };
-        };
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as SystemHealthData;
         if (!cancelled) {
-          setBatteryPercentage(data.device?.batteryPercentageEstimate ?? undefined);
+          setSystemHealth(data);
+          setSystemHealthError(false);
         }
-      } catch {
-        if (!cancelled) setBatteryPercentage(undefined);
+      } catch (err) {
+        console.error('Failed to fetch health data', err);
+        if (!cancelled) setSystemHealthError(true);
       }
     };
 
-    void loadBattery();
-    const batteryTimer = window.setInterval(loadBattery, 30000);
+    void loadHealth();
+    const healthTimer = window.setInterval(loadHealth, 30000);
     return () => {
       cancelled = true;
-      window.clearInterval(batteryTimer);
+      window.clearInterval(healthTimer);
     };
   }, []);
 
@@ -337,10 +375,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         activeSessionId,
         setActiveSessionId,
         connectionStatus,
-        batteryPercentage,
+        systemHealth,
+        systemHealthError,
         isLoadingSessions,
         sessionError,
         refreshSessions: loadSessionHistory,
+        hasOlderSessions,
+        isLoadingOlderSessions,
+        loadOlderSessions,
         newVisitorNotice,
         clearNewVisitorNotice,
         dismissNoticeAndSelect,

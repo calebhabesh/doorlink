@@ -1,228 +1,140 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { usePathname } from 'next/navigation';
+import { Bell, ArrowRight, X } from 'lucide-react';
 import Sidebar from './Sidebar';
-import { Menu, X, Battery, Bell, ArrowRight } from 'lucide-react';
-import { getRouteByPathname } from '../lib/navigation';
+import MobileTabBar from './MobileTabBar';
+import DeviceReadout, { BatteryGlyph } from './DeviceReadout';
+import LogoIcon from './LogoIcon';
+import { ConnectionPill } from './ConnectionStatus';
+import { MOBILE_HEADER_ACTIONS_ID } from './MobileHeaderActions';
+import { getRouteByPathname, visitIdFromPath } from '../lib/navigation';
+import { visitHeading } from '../lib/visits';
 import { useSessionContext } from '../context/SessionContext';
-import { formatShortTime } from '../lib/dateFormat';
+import { formatShortTime, formatWeekdayDate } from '../lib/dateFormat';
+import { useNow } from '../lib/useNow';
 
 export default function AuthenticatedShell({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const pathname = usePathname();
-  const currentRoute = getRouteByPathname(pathname);
+  const route = getRouteByPathname(pathname);
+  const isHome = route.href === '/';
+  // Visit pages bring their own phone header and docked reply bar.
+  const visitId = visitIdFromPath(pathname);
+  const now = useNow(1000);
   const {
-    connectionStatus,
-    batteryPercentage,
+    sessions,
+    systemHealth,
     newVisitorNotice,
     clearNewVisitorNotice,
     dismissNoticeAndSelect,
   } = useSessionContext();
+  const battery = systemHealth?.device.batteryPercentageEstimate ?? null;
 
-  const getStatusColor = () => {
-    switch (connectionStatus) {
-      case 'connected': return 'text-emerald-400';
-      case 'connecting': return 'text-amber-400';
-      case 'disconnected': return 'text-rose-400';
-      default: return 'text-rose-400';
-    }
-  };
+  const visit = visitId !== null && now !== null ? sessions.find((session) => session.sessionId === visitId) ?? null : null;
+  const heading = visit && now !== null ? visitHeading(visit, now) : null;
 
-  const getDotColor = () => {
-    switch (connectionStatus) {
-      case 'connected': return 'bg-emerald-400';
-      case 'connecting': return 'bg-amber-400';
-      case 'disconnected': return 'bg-rose-400';
-      default: return 'bg-rose-400';
-    }
-  };
-
-  const getPingColor = () => {
-    switch (connectionStatus) {
-      case 'connected': return 'bg-emerald-400';
-      case 'connecting': return 'bg-amber-400';
-      default: return '';
-    }
-  };
-
-  const getBatteryColor = (pct: number) => {
-    if (pct > 50) return 'text-emerald-400';
-    if (pct > 20) return 'text-amber-400';
-    return 'text-rose-400';
-  };
-
-  const statusLabel = connectionStatus === 'connected'
-    ? 'Updates Live'
-    : connectionStatus === 'connecting'
-      ? 'Connecting...'
-      : 'Disconnected';
-  const mobileStatusLabel = connectionStatus === 'connected'
-    ? 'Live'
-    : connectionStatus === 'connecting'
-      ? 'Connecting'
-      : 'Offline';
+  const title = visitId !== null ? heading?.title ?? 'Visit' : route.label;
+  const subtitle = visitId !== null
+    ? heading ? <span className={heading.live ? 'font-semibold text-emerald-400' : undefined}>{heading.status}</span> : ' '
+    : route.description ?? (now !== null
+      ? <>{formatWeekdayDate(now)} · <span className="tabular-nums">{formatShortTime(now)}</span></>
+      : ' ');
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 lg:flex font-sans">
-      {/* Mobile Header */}
-      <div className="lg:hidden flex items-center justify-between px-4 h-16 border-b border-zinc-800 bg-zinc-950 sticky top-0 z-40">
-        <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsMobileMenuOpen(true)}
-            aria-label="Open navigation menu"
-            className="p-2 -ml-2 text-zinc-400 hover:text-zinc-100 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none rounded-lg"
-          >
-            <Menu className="w-6 h-6" />
-          </button>
-          {/* Semantic h1 on mobile, styled like the desktop header */}
-          <h1 className="min-w-0 truncate font-mono uppercase tracking-widest text-sm font-black text-zinc-100">
-            {currentRoute.label}
-          </h1>
-        </div>
-
-        {/* Mobile Status & Battery Indicators */}
-        <div className="flex shrink-0 items-center gap-2">
-          {batteryPercentage !== undefined && (
-            <div
-              className="flex items-center justify-center gap-1.5 bg-zinc-900 border border-zinc-800 h-7 px-2.5 rounded-full shadow-inner text-[10px] font-bold tracking-wider select-none text-zinc-400"
-              title="Estimated from the doorbell's last reported battery voltage"
-            >
-              <Battery className={`w-3.5 h-3.5 ${getBatteryColor(batteryPercentage)}`} />
-              <span className="text-zinc-100 font-mono leading-none">~{batteryPercentage}%</span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 h-7 px-3 rounded-full shadow-inner">
-            <div className="relative flex h-2 w-2 shrink-0">
-              {connectionStatus !== 'disconnected' && (
-                <span className={`motion-reduce:animate-none animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${getPingColor()}`} />
-              )}
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${getDotColor()}`} />
-            </div>
-            <span className={`text-[10px] font-bold uppercase tracking-widest leading-none whitespace-nowrap ${getStatusColor()}`}>
-              {mobileStatusLabel}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile Navigation Drawer */}
-      {isMobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fade-in"
-            onClick={() => setIsMobileMenuOpen(false)}
-          />
-          <div className="relative w-64 h-full bg-zinc-950 border-r border-zinc-800 shadow-2xl flex flex-col animate-slide-in-left">
-            <div className="h-16 flex items-center justify-between px-4 border-b border-zinc-800 shrink-0">
-              <span className="font-bold text-lg tracking-tight text-zinc-100 pl-2">Menu</span>
-              <button
-                type="button"
-                onClick={() => setIsMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="p-2 text-zinc-400 hover:text-zinc-100 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none rounded-lg"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
-            <div className="overflow-y-auto flex-1">
-              <Sidebar onNavigate={() => setIsMobileMenuOpen(false)} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Desktop Sidebar wrapper */}
-      <div className="hidden lg:flex w-64 shrink-0 h-screen sticky top-0">
+    <div className="flex min-h-screen bg-[#0b0b0d] font-sans text-zinc-100">
+      {/* Desktop sidebar */}
+      <div className="sticky top-0 hidden h-screen w-60 shrink-0 xl:block">
         <Sidebar />
       </div>
 
-      {/* Main Content Area */}
-      <main className="flex-1 bg-zinc-900 min-h-[calc(100vh-4rem)] lg:min-h-screen lg:rounded-tl-[2.5rem] border-l border-zinc-800 shadow-2xl relative flex flex-col overflow-hidden">
-        <div className="absolute inset-0 bg-grid opacity-[0.35] pointer-events-none z-0" />
-
-        {/* Desktop Header */}
-        <header className="hidden lg:flex h-20 border-b border-zinc-800/50 justify-between items-center px-10 relative z-10 bg-zinc-900/50 backdrop-blur-sm shrink-0">
-          <div className="flex items-center text-left">
-            {/* Single semantic h1 matching sidebar label */}
-            <h1 className="font-mono uppercase tracking-widest text-xl font-black text-zinc-100">
-              {currentRoute.label}
-            </h1>
+      <div className="flex min-w-0 flex-1 flex-col xl:bg-[#131316] xl:bg-grid-texture">
+        {/* Desktop header strip: same colour as the sidebar, border continues under the logo */}
+        <header className="hidden h-[88px] shrink-0 items-stretch justify-between gap-x-4 border-b border-[#1f1f23] bg-[#09090b] pl-10 xl:flex">
+          <div className="min-w-0 flex-1 self-center">
+            <h1 className="truncate text-[30px] font-bold leading-tight tracking-[-0.02em]">{title}</h1>
+            <p className="mt-1.5 truncate text-[15px] text-[#a1a1aa]" title={visitId === null ? route.description : undefined}>{subtitle}</p>
           </div>
-
-          <div className="flex items-center justify-center gap-3 bg-zinc-950 border border-zinc-800 h-10 px-5 rounded-lg shadow-inner font-mono tracking-wider text-sm">
-            {batteryPercentage !== undefined && (
-              <div
-                className="flex items-center gap-2 border-r border-zinc-800 pr-4"
-                title="Estimated from the doorbell's last reported battery voltage"
-              >
-                <Battery className={`h-4 w-4 ${getBatteryColor(batteryPercentage)}`} />
-                <span className="font-bold text-zinc-100">~{batteryPercentage}%</span>
-              </div>
-            )}
-            <div className="relative flex h-3 w-3 shrink-0">
-              {connectionStatus !== 'disconnected' && (
-                <span className={`motion-reduce:animate-none animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${getPingColor()}`} />
-              )}
-              <span className={`relative inline-flex rounded-full h-3 w-3 ${getDotColor()}`} />
-            </div>
-            <span className={`font-bold uppercase leading-none whitespace-nowrap ${getStatusColor()}`}>
-              {statusLabel}
-            </span>
-          </div>
+          <DeviceReadout now={now} />
         </header>
 
-        {/* Global Quiet New Visitor Notice (clickable, no sound) */}
-        {newVisitorNotice && (
-          <aside
-            aria-live="polite"
-            className="relative z-20 mx-4 sm:mx-6 lg:mx-10 mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-4 shadow-lg flex items-center justify-between gap-4 animate-slide-in"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-emerald-500/20 text-emerald-400">
-                <Bell className="h-4 w-4" />
+        {/* Mobile header */}
+        <header className={`sticky top-0 z-40 h-[60px] shrink-0 items-center justify-between gap-2 border-b border-[#1c1c20] bg-[#09090b] px-4 xl:hidden ${visitId !== null ? 'hidden' : 'flex'}`}>
+          {isHome ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <LogoIcon className="h-7 w-7 shrink-0" />
+              <span className="text-[19px] font-semibold tracking-[-0.02em]">Doorlink</span>
+              <h1 className="sr-only">Home</h1>
+            </span>
+          ) : (
+            <h1 className="min-w-0 truncate text-[22px] font-bold tracking-[-0.02em]">{route.label}</h1>
+          )}
+          {/* Pages can put header buttons here with <MobileHeaderActions>; the status pills then step aside. */}
+          <span id={MOBILE_HEADER_ACTIONS_ID} className="peer -mr-2 flex shrink-0 items-center gap-0.5 empty:hidden" />
+          <span className="hidden shrink-0 items-center gap-2 peer-empty:flex">
+            {battery !== null && (
+              <span
+                className="inline-flex h-[30px] items-center gap-1.5 rounded-full border border-[#232327] bg-[#111113] px-2.5 text-[13px] font-semibold tabular-nums"
+                title="Estimated from the doorbell's last reported battery voltage"
+              >
+                <BatteryGlyph percent={battery} className="h-[10px] w-[22px]" />
+                ~{battery}%
               </span>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-zinc-100 truncate">
-                  New visitor session started
-                </p>
-                <p className="font-mono text-xs text-zinc-400">
-                  {newVisitorNotice.pressCount} {newVisitorNotice.pressCount === 1 ? 'press' : 'presses'} · {formatShortTime(newVisitorNotice.startedAt)}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => dismissNoticeAndSelect(newVisitorNotice.sessionId)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs hover:bg-emerald-400 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
-              >
-                <span>View</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={clearNewVisitorNotice}
-                aria-label="Dismiss new visitor notice"
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 transition-colors focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </aside>
-        )}
+            )}
+            <ConnectionPill />
+          </span>
+        </header>
 
-        {/* Route Content Box */}
-        <div className="px-4 py-4 sm:px-6 lg:p-10 flex-1 relative z-10 flex flex-col min-h-0">
-          {children}
-        </div>
-      </main>
+        <main className="flex min-h-0 flex-1 flex-col">
+          {/* Quiet new-visitor notice (no sound) */}
+          {newVisitorNotice && (
+            <aside
+              aria-live="polite"
+              className="mx-4 mt-4 flex animate-slide-in items-center justify-between gap-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/60 p-3 sm:mx-6 xl:mx-10 xl:mt-7"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                  <Bell aria-hidden="true" className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold text-zinc-100">New visitor at the door</p>
+                  <p className="text-[13px] text-[#a1a1aa] tabular-nums">
+                    {newVisitorNotice.pressCount} {newVisitorNotice.pressCount === 1 ? 'press' : 'presses'} · {formatShortTime(newVisitorNotice.startedAt)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => dismissNoticeAndSelect(newVisitorNotice.sessionId)}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                >
+                  View
+                  <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={clearNewVisitorNotice}
+                  aria-label="Dismiss new visitor notice"
+                  className="grid h-11 w-11 place-items-center rounded-xl text-zinc-400 transition-colors hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                >
+                  <X aria-hidden="true" className="h-5 w-5" />
+                </button>
+              </div>
+            </aside>
+          )}
+
+          <div className={`flex min-h-0 flex-1 flex-col xl:px-10 xl:pt-7 xl:pb-12 ${visitId !== null ? '' : 'p-4 pb-[calc(92px+env(safe-area-inset-bottom))] sm:px-6'}`}>
+            {children}
+          </div>
+        </main>
+      </div>
+
+      {visitId === null && <MobileTabBar />}
     </div>
   );
 }

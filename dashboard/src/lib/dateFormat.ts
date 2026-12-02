@@ -40,3 +40,25 @@ export const formatMonth = (value: DateInput, options: { year?: boolean; short?:
     month: options.short ? 'short' : 'long',
     ...(options.year ? { year: 'numeric' as const } : {}),
   });
+
+const weekdayDateFormat = new Intl.DateTimeFormat(LOCALE, {
+  weekday: 'long', month: 'long', day: 'numeric',
+});
+const monthDayFormat = new Intl.DateTimeFormat(LOCALE, { month: 'short', day: 'numeric' });
+
+/** Tuesday, December 1 */
+export const formatWeekdayDate = (value: DateInput) => weekdayDateFormat.format(toDate(value));
+
+export const isSameLocalDay = (a: DateInput, b: DateInput) => {
+  const left = toDate(a);
+  const right = toDate(b);
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+};
+
+/** 6:40 PM today, otherwise Nov 30, 6:40 PM */
+export const formatRecentTime = (value: DateInput, now: DateInput = Date.now()) =>
+  isSameLocalDay(value, now)
+    ? formatShortTime(value)
+    : `${monthDayFormat.format(toDate(value))}, ${formatShortTime(value)}`;

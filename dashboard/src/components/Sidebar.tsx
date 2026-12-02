@@ -1,82 +1,62 @@
 'use client';
 
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { LogOut } from 'lucide-react';
 import LogoIcon from './LogoIcon';
-import { NAV_ROUTES } from '../lib/navigation';
-import { useSessionContext } from '../context/SessionContext';
+import { ConnectionLine } from './ConnectionStatus';
+import { NAV_ROUTES, isRouteActive } from '../lib/navigation';
+import { useSignOut } from '../lib/useSignOut';
 
-interface SidebarProps {
-  onNavigate?: () => void;
-}
+const itemClass = 'flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500';
 
-export default function Sidebar({ onNavigate }: SidebarProps) {
+/** Desktop sidebar. Its 88px logo cell shares a bottom border with the page header. */
+export default function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const { clearPrivateData } = useSessionContext();
-
-  async function logout() {
-    clearPrivateData();
-    try {
-      const response = await fetch('/api/household/session', { method: 'DELETE' });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({ error: 'Could not sign out' }));
-        window.alert(body.error ?? 'Could not sign out');
-        return;
-      }
-    } catch {
-      // Continue cleanup and redirect
-    }
-    router.replace('/access');
-    router.refresh();
-  }
+  const signOut = useSignOut();
 
   return (
-    <aside className="w-full lg:w-64 bg-zinc-950 flex flex-col h-full lg:h-screen shrink-0 z-20">
-      {/* Brand Header */}
-      <div className="hidden lg:flex h-20 items-center px-6 border-b border-zinc-800 shrink-0">
-        <div className="relative mr-3 w-12 h-12 flex items-center justify-center shrink-0">
-          {/* Radial gradient glow behind the logo */}
-          <div className="absolute inset-0 bg-blue-500/20 blur-lg rounded-full pointer-events-none scale-110 motion-reduce:animate-none animate-pulse" />
-          {/* Logo with drop-shadow glow */}
-          <LogoIcon className="w-11 h-11 relative z-10 filter drop-shadow-[0_0_12px_rgba(59,130,246,0.7)] hover:scale-105 transition-transform duration-300" />
-        </div>
-        <span className="font-grotesk font-semibold text-3xl tracking-tight text-zinc-100">Doorlink</span>
-      </div>
+    <nav aria-label="Main" className="flex h-full w-full flex-col gap-7 border-r border-[#1f1f23] bg-[#09090b] px-4 pb-6">
+      <Link
+        href="/"
+        className="-mx-4 flex h-[88px] shrink-0 items-center gap-2.5 border-b border-[#1f1f23] px-6 text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
+      >
+        <LogoIcon className="h-[34px] w-[34px]" />
+        <span className="text-[22px] font-semibold tracking-[-0.02em]">Doorlink</span>
+      </Link>
 
-      <nav className="flex-1 py-6 flex flex-col gap-2">
-        {NAV_ROUTES.map((item) => {
-          const Icon = item.icon;
-          const isActive = item.href === '/'
-            ? pathname === '/'
-            : (pathname === item.href || pathname.startsWith(`${item.href}/`));
-
+      <div className="flex flex-col gap-1">
+        {NAV_ROUTES.map((route) => {
+          const Icon = route.icon;
+          const active = isRouteActive(route, pathname);
           return (
             <Link
-              key={item.label}
-              href={item.href}
-              onClick={onNavigate}
-              className={`flex items-center px-6 py-4 transition-all duration-200 border-l-4 rounded-r-lg focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none ${
-                isActive
-                  ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400 font-bold translate-x-0.5'
-                  : 'text-zinc-400 border-transparent hover:text-zinc-100 hover:bg-zinc-900/60 hover:translate-x-1'
-              }`}
+              key={route.href}
+              href={route.href}
+              aria-current={active ? 'page' : undefined}
+              className={`${itemClass} ${active
+                ? 'bg-emerald-400/10 font-semibold text-emerald-300'
+                : 'font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'}`}
             >
-              <Icon className="w-5 h-5 mr-4 shrink-0" />
-              <span className="text-sm font-medium uppercase tracking-wider">{item.label}</span>
+              <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
+              {route.label}
             </Link>
           );
         })}
-      </nav>
+      </div>
+
+      <div className="mt-auto">
+        <ConnectionLine />
+      </div>
 
       <button
         type="button"
-        onClick={logout}
-        className="flex items-center border-t border-zinc-800 px-6 py-5 text-sm font-medium uppercase tracking-wider text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 transition-colors focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:outline-none"
+        onClick={() => void signOut()}
+        className={`${itemClass} font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100`}
       >
-        <LogOut className="mr-4 h-5 w-5 shrink-0" /> Sign out
+        <LogOut aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
+        Sign out
       </button>
-    </aside>
+    </nav>
   );
 }

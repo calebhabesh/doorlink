@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Mic, Radio, Square } from 'lucide-react';
+import { Check, Loader2, Mic } from 'lucide-react';
 
 type PttState = 'idle' | 'arming' | 'recording' | 'sending' | 'queued' | 'error';
 
 interface PttButtonProps {
   sessionId: string;
   eventId?: number | null;
+  /** hero: 56px pill in the visit card. dock: 60px full-width button docked at the bottom of the phone visit screen. */
+  size?: 'hero' | 'dock';
 }
 
 const MAX_RECORDING_MS = 20_000;
@@ -51,7 +53,7 @@ function resamplePcm(samples: Int16Array, sourceRate: number, targetRate = 16000
   return output;
 }
 
-export default function PttButton({ sessionId, eventId }: PttButtonProps) {
+export default function PttButton({ sessionId, eventId, size = 'hero' }: PttButtonProps) {
   const [state, setState] = useState<PttState>('idle');
   const [error, setError] = useState<string | null>(null);
   const heldRef = useRef(false);
@@ -222,19 +224,19 @@ export default function PttButton({ sessionId, eventId }: PttButtonProps) {
   }, [sessionId, eventId]);
 
   const busy = state === 'arming' || state === 'sending';
-  const label = state === 'arming' ? 'Arming…'
-    : state === 'recording' ? 'Release to Send'
+  const label = state === 'arming' ? 'Getting the mic…'
+    : state === 'recording' ? 'Recording · release to send'
     : state === 'sending' ? 'Sending…'
-    : state === 'queued' ? 'Reply Queued'
-    : state === 'error' ? 'Try Again'
-    : 'Push to Talk';
+    : state === 'queued' ? 'Reply sent'
+    : state === 'error' ? 'Try again'
+    : 'Hold to talk';
 
   return (
-    <div className="relative flex-1 sm:flex-initial">
+    <div className="relative w-full">
       <button
         type="button"
         disabled={busy}
-        aria-label={label}
+        aria-label={state === 'idle' ? 'Hold to talk. Release to send your reply to the doorbell speaker.' : label}
         title={error ?? 'Hold to record; release to send'}
         onPointerDown={(event) => {
           event.preventDefault();
@@ -249,21 +251,38 @@ export default function PttButton({ sessionId, eventId }: PttButtonProps) {
         onLostPointerCapture={() => {
           if (heldRef.current) void stopRecording(true);
         }}
-        className={`select-none touch-none flex items-center justify-center gap-2 w-full h-24 sm:h-auto sm:px-6 sm:py-3.5 rounded-2xl sm:rounded-xl text-sm font-bold uppercase tracking-widest transition-all shadow-xl border ${
-          state === 'recording'
-            ? 'bg-rose-600 text-white border-rose-500 shadow-rose-900/40 scale-95'
-            : state === 'queued'
-              ? 'bg-sky-600 text-white border-sky-500'
-              : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-emerald-900/40 disabled:opacity-70'
+        // Space or Enter held down works like holding the button.
+        onKeyDown={(event) => {
+          if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+            event.preventDefault();
+            void startRecording();
+          }
+        }}
+        onKeyUp={(event) => {
+          if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            void stopRecording(true);
+          }
+        }}
+        onBlur={() => {
+          if (heldRef.current) void stopRecording(false);
+        }}
+        className={`flex w-full touch-none select-none items-center justify-center gap-2.5 rounded-full px-7 font-bold text-[#03271b] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c0c0e] disabled:opacity-80 ${
+          size === 'dock' ? 'h-[60px] text-[17px]' : 'h-14 text-base'
+        } ${
+          state === 'recording' ? 'bg-emerald-300'
+            : state === 'queued' ? 'bg-sky-400 text-[#032434]'
+              : state === 'error' ? 'bg-rose-300 text-rose-950'
+                : 'bg-emerald-500 hover:bg-emerald-400'
         }`}
       >
-        {busy ? <Loader2 className="w-5 h-5 animate-spin" />
-          : state === 'recording' ? <Square className="w-5 h-5 animate-pulse" fill="currentColor" />
-            : state === 'queued' ? <Radio className="w-5 h-5" />
-              : <Mic className="w-5 h-5" />}
+        {busy ? <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
+          : state === 'queued' ? <Check aria-hidden="true" className="h-5 w-5" />
+            : <Mic aria-hidden="true" className={`h-5 w-5 ${state === 'recording' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />}
         <span>{label}</span>
       </button>
-      {error && <p className="absolute top-full mt-2 right-0 w-64 text-right text-xs text-rose-400">{error}</p>}
+      <span role="status" className="sr-only">{state === 'recording' ? 'Recording' : state === 'queued' ? 'Reply sent' : ''}</span>
+      {error && <p className="mt-2 text-center text-[13px] text-rose-300">{error}</p>}
     </div>
   );
 }
