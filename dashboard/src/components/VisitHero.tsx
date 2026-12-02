@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef } from 'react';
-import { Camera, ImageIcon } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
+import { Camera, ChevronRight, ImageIcon } from 'lucide-react';
 import type { VisitorSession } from '../lib/visitorSessions';
 import { getSessionImages } from '../lib/visitorSessions';
 import { formatShortTime, formatTime, isSameLocalDay } from '../lib/dateFormat';
-import { formatLength, isSessionLive, plural, visitLengthMs } from '../lib/visits';
+import { dayTitle, formatLength, isSessionLive, isUnanswered, plural, visitLengthMs } from '../lib/visits';
 import VisitorPhoto from './VisitorPhoto';
 import PttButton from './PttButton';
 
@@ -93,10 +93,39 @@ function OpenLink({ href }: { href: string }) {
   return (
     <Link
       href={href}
-      className="inline-flex h-14 shrink-0 items-center rounded-full border border-[#2c2c31] bg-[#141417] px-5 text-[15px] font-semibold text-zinc-100 hover:bg-[#1b1b1f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 xl:hidden"
+      className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-[#2c2c31] bg-[#141417] pl-4 pr-3 text-[15px] font-semibold text-zinc-100 hover:bg-[#1b1b1f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 xl:hidden"
     >
       Open
+      <ChevronRight aria-hidden="true" className="h-4 w-4 text-[#a1a1aa]" />
     </Link>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 px-3 py-2.5">
+      <dt className="text-xs text-[#8b8b94]">{label}</dt>
+      <dd className="truncate text-[15px] font-semibold tabular-nums text-zinc-100">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Phones: when the visit started, how long it lasted, and whether anyone
+ * replied, as three cells split by hairlines like the header readout.
+ */
+function VisitFacts({ session, live }: { session: VisitorSession; live: boolean }) {
+  const replies = session.replies.length;
+  return (
+    <dl className="grid grid-cols-3 divide-x divide-[#232327] rounded-2xl border border-[#232327] bg-[#111114] xl:hidden">
+      <Fact label="Started">{formatShortTime(session.startedAt)}</Fact>
+      <Fact label={live ? 'So far' : 'Lasted'}>{formatLength(visitLengthMs(session))}</Fact>
+      <Fact label="Replies">
+        {replies > 0
+          ? <span className="text-sky-300">{replies}</span>
+          : <span className={isUnanswered(session) ? 'text-amber-300' : 'text-zinc-400'}>None</span>}
+      </Fact>
+    </dl>
   );
 }
 
@@ -185,26 +214,29 @@ export default function VisitHero({
       </div>
 
       <div className="flex flex-col gap-3.5 p-4 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between xl:gap-5 xl:p-6">
-        <div className="min-w-0">
-          {live
-            ? <p className="mb-1 text-[13px] font-semibold text-emerald-400 xl:mb-1.5">At the door now</p>
-            : <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">{isLatest ? 'Latest Visit' : 'Earlier Visit'}</p>}
-          <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]">{visitTitle(session)}</h2>
-          <p className="mt-1.5 text-sm text-[#a1a1aa] xl:mt-2">{visitSubtitle(session, now)}</p>
+        <div className="flex items-center justify-between gap-3 xl:block xl:min-w-0">
+          <div className="min-w-0">
+            {live
+              ? <p className="mb-1 text-[13px] font-semibold text-emerald-400 xl:mb-1.5">At the door now</p>
+              : (
+                <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">
+                  {isLatest ? 'Latest Visit' : 'Earlier Visit'}
+                  <span className="xl:hidden"> · {dayTitle(session.startedAt, now)}</span>
+                </p>
+              )}
+            <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]">{visitTitle(session)}</h2>
+            <p className="mt-2 hidden text-sm text-[#a1a1aa] xl:block">{visitSubtitle(session, now)}</p>
+          </div>
+          {openHref && <OpenLink href={openHref} />}
         </div>
+        <VisitFacts session={session} live={live} />
         {canReply ? (
           <div className="flex flex-col gap-2 xl:min-w-[230px]">
-            <div className="flex gap-2.5">
-              <div className="min-w-0 flex-1"><PttButton sessionId={session.sessionId} eventId={latestPressId} /></div>
-              {openHref && <OpenLink href={openHref} />}
-            </div>
+            <PttButton sessionId={session.sessionId} eventId={latestPressId} />
             <ReplyWindow seconds={reply.seconds} fraction={reply.fraction} />
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-3">
-            {!live && <p className="text-sm text-[#a1a1aa]">Lasted <span className="tabular-nums">{formatLength(visitLengthMs(session))}</span></p>}
-            {openHref && <OpenLink href={openHref} />}
-          </div>
+          !live && <p className="hidden text-sm text-[#a1a1aa] xl:block">Lasted <span className="tabular-nums">{formatLength(visitLengthMs(session))}</span></p>
         )}
       </div>
     </article>

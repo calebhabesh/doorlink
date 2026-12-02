@@ -51,9 +51,14 @@ export function photoCount(session: VisitorSession): number {
 
 export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** 64 s -> "1 min 4 s"; 45 s -> "45 s" */
+/** 64 s -> "1 min 4 s"; 45 s -> "45 s"; 3 h 57 min 18 s -> "3 h 57 min" */
 export function formatLength(ms: number): string {
   const total = Math.round(ms / 1000);
+  if (total >= 3600) {
+    const hours = Math.floor(total / 3600);
+    const rest = Math.floor((total % 3600) / 60);
+    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  }
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   if (minutes === 0) return `${seconds} s`;
