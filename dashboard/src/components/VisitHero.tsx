@@ -141,6 +141,7 @@ export default function VisitHero({
   photoKey,
   onPhotoChange,
   openHref,
+  showOriginalToggle = false,
 }: {
   session: VisitorSession;
   now: number;
@@ -149,6 +150,11 @@ export default function VisitHero({
   onPhotoChange: (imageKey: string) => void;
   /** Phones (under xl): the photo and an Open button lead to this visit page. */
   openHref?: string;
+  /**
+   * Offer "Show original" on the photo. Off on Home, where the cleaned photo is
+   * the one to glance at; the visit page turns it on for comparing.
+   */
+  showOriginalToggle?: boolean;
 }) {
   const live = isSessionLive(session, now);
   const canReply = live && isLatest;
@@ -170,7 +176,7 @@ export default function VisitHero({
               cleanImageKey={photo.cleanImageKey}
               alt={`Photo ${shownIndex + 1} of ${images.length}, from press ${photo.pressNumber} at ${formatTime(photo.capturedAt)}`}
               priority
-              showOriginalToggle
+              showOriginalToggle={showOriginalToggle}
               toggleClassName="bottom-4 right-4 z-10"
             />
           )

@@ -267,7 +267,7 @@ function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSe
       </div>
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 xl:max-w-[clamp(480px,calc((100vh-500px)*1.6),1152px)]">
-          <VisitHero session={session} now={now} isLatest={isLatest} photoKey={photoKey} onPhotoChange={setPhotoKey} />
+          <VisitHero session={session} now={now} isLatest={isLatest} photoKey={photoKey} onPhotoChange={setPhotoKey} showOriginalToggle />
           <section className="flex flex-col gap-[18px] rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <CardTitle icon={MessagesSquare} tone="sky">Conversation</CardTitle>
