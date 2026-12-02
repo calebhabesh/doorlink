@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 @Service
 public class VisitorSessionService {
     private static final Pattern NUMBERED_PRESS = Pattern.compile("^(.+)-(\\d+)$");
+    static final String NO_PHOTO = "NO_PHOTO";
     private final VisitorSessionRepository sessionRepository;
     private final EventRepository eventRepository;
     private final IntercomMessageRepository intercomRepository;
@@ -63,7 +64,8 @@ public class VisitorSessionService {
     @Transactional(readOnly = true)
     public SessionView view(VisitorSession session) {
         List<Event> events = eventRepository.findBySessionOrderByPressNumberAsc(session);
-        List<PressView> presses = events.stream().map(this::pressView).toList();
+        boolean open = session.isOpenAt(LocalDateTime.now(), maxAgeSeconds, idleTimeoutSeconds);
+        List<PressView> presses = events.stream().map(event -> pressView(event, open)).toList();
         List<ReplyView> replies = intercomRepository
                 .findByEventSessionOrderByCreatedAtAsc(session).stream()
                 .map(this::replyView).toList();
@@ -73,8 +75,7 @@ public class VisitorSessionService {
                         && !Event.PENDING_IMAGE_KEY.equals(key))
                 .findFirst().orElse(null);
         LocalDateTime endsAt = session.endsAt(maxAgeSeconds, idleTimeoutSeconds);
-        String status = session.isOpenAt(LocalDateTime.now(), maxAgeSeconds,
-                idleTimeoutSeconds) ? session.getStatus() : "CLOSED";
+        String status = open ? session.getStatus() : "CLOSED";
         int recordingCount = presses.stream().mapToInt(press -> press.recordings().size()).sum();
         return new SessionView(session.getId(), session.getSessionId(),
                 session.getStartedAt(), session.getLastActivityAt(), endsAt,
@@ -84,7 +85,7 @@ public class VisitorSessionService {
 
     private SessionView legacyView(String sessionId, List<Event> events) {
         events.sort(Comparator.comparing(Event::getTimestamp));
-        List<PressView> presses = events.stream().map(this::pressView).toList();
+        List<PressView> presses = events.stream().map(event -> pressView(event, false)).toList();
         List<ReplyView> replies = events.stream()
                 .flatMap(event -> event.getIntercomMessages().stream())
                 .sorted(Comparator.comparing(IntercomMessage::getCreatedAt))
@@ -108,7 +109,14 @@ public class VisitorSessionService {
         return "legacy-" + event.getId();
     }
 
-    private PressView pressView(Event event) {
+    /**
+     * A photo is uploaded early in the visit and kept only in the doorbell's
+     * memory, which deep sleep clears. A press still waiting for its photo
+     * once the visit has ended will never get one, so it reports
+     * {@value #NO_PHOTO} rather than {@code PHOTO_PENDING} (the dashboard
+     * would otherwise show "Photo on its way" for good).
+     */
+    private PressView pressView(Event event, boolean sessionOpen) {
         List<RecordingView> recordings = event.getVisitorRecordings().stream()
                 .map(this::recordingView).toList();
         if (recordings.isEmpty() && event.getAudioKey() != null) {
@@ -124,6 +132,7 @@ public class VisitorSessionService {
         String state = event.getLifecycleState();
         if (state == null) state = event.getImageKey() == null ||
                 Event.PENDING_IMAGE_KEY.equals(event.getImageKey()) ? "PHOTO_PENDING" : "READY";
+        if (!sessionOpen && "PHOTO_PENDING".equals(state)) state = NO_PHOTO;
         String imageKey = Event.PENDING_IMAGE_KEY.equals(event.getImageKey())
                 ? null : event.getImageKey();
         return new PressView(event.getId(), event.getEventId(),

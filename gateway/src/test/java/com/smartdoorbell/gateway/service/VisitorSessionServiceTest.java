@@ -66,4 +66,32 @@ class VisitorSessionServiceTest {
         assertNull(view.presses().get(1).imageKey());
         assertNull(view.presses().get(1).cleanImageKey());
     }
+
+    @Test
+    void aPhotoStillPendingWhenTheVisitEndsIsReportedAsMissing() {
+        LocalDateTime now = LocalDateTime.now();
+        VisitorSession open = sessionRepository.save(
+                new VisitorSession("11111111111111111111111111111111", now));
+        VisitorSession closed = new VisitorSession("22222222222222222222222222222222",
+                now.minusMinutes(5));
+        closed.close(now.minusMinutes(4));
+        closed = sessionRepository.save(closed);
+        VisitorSession timedOut = sessionRepository.save(
+                new VisitorSession("33333333333333333333333333333333", now.minusMinutes(5)));
+        for (VisitorSession session : new VisitorSession[] {open, closed, timedOut}) {
+            Event press = new Event(session.getSessionId() + "-1", session.getStartedAt(),
+                    "DOORBELL_PRESS", Event.PENDING_IMAGE_KEY, null);
+            press.assignToSession(session, 1);
+            press.markTriggered();
+            eventRepository.save(press);
+        }
+
+        assertEquals("PHOTO_PENDING",
+                visitorSessionService.view(open).presses().get(0).state());
+        assertEquals(VisitorSessionService.NO_PHOTO,
+                visitorSessionService.view(closed).presses().get(0).state());
+        assertEquals(VisitorSessionService.NO_PHOTO,
+                visitorSessionService.view(timedOut).presses().get(0).state());
+        assertNull(visitorSessionService.view(closed).presses().get(0).imageKey());
+    }
 }
