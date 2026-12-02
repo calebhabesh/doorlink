@@ -278,7 +278,7 @@ function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSe
             <ConversationThread session={session} onShowPhoto={setPhotoKey} />
           </section>
         </div>
-        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-6">
+        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-6 xl:max-w-[420px]">
           <section className="flex flex-col gap-2 rounded-3xl border border-[#232327] bg-[#0c0c0e] px-[22px] pb-4 pt-5">
             <CardTitle icon={Info} tone="violet">Visit Details</CardTitle>
             <VisitDetails session={session} now={now} />

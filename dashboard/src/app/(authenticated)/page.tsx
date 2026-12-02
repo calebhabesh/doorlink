@@ -83,7 +83,7 @@ export default function Home() {
         </section>
       </div>
 
-      <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 xl:gap-6">
+      <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 xl:max-w-[400px] xl:gap-6">
         <TodayCard sessions={sessions} now={now} since={coveredSince(sessions, hasOlderSessions)} />
         <div className="hidden xl:block">
           <RecentVisits sessions={sessions} now={now} selectedId={session.sessionId} heroId={session.sessionId} onSelect={select} variant="desktop" />
