@@ -35,7 +35,10 @@ cleanup() {
 trap 'cleanup 0' SIGINT SIGTERM
 
 echo "🐳 Starting local Docker infrastructure (Postgres, Mosquitto, MinIO)..."
-docker compose --env-file "$ENV_FILE" up -d
+if ! docker compose --env-file "$ENV_FILE" up -d; then
+  echo "❌ Docker infrastructure failed to start; not starting the gateway or dashboard."
+  cleanup 1
+fi
 
 echo "☕ Starting Spring Boot Gateway on port 8081..."
 cd "$PROJECT_DIR/gateway"

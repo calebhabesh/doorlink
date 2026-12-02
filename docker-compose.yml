@@ -24,7 +24,11 @@ services:
     command: sh -c "echo 'listener 1883' > /mosquitto/config/mosquitto.conf && echo 'allow_anonymous true' >> /mosquitto/config/mosquitto.conf && mosquitto -c /mosquitto/config/mosquitto.conf"
 
   minio:
-    image: minio/minio
+    # MinIO stopped publishing free images (minio/minio is gone from Docker Hub
+    # and Quay needs a subscription). pgsty/minio is a community-maintained,
+    # drop-in fork with amd64 and arm64 builds. Pinned by digest; to upgrade,
+    # pick a newer RELEASE tag and update the digest together.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-password123}
