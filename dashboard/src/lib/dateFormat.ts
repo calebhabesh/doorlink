@@ -49,6 +49,9 @@ const monthDayFormat = new Intl.DateTimeFormat(LOCALE, { month: 'short', day: 'n
 /** Tuesday, December 1 */
 export const formatWeekdayDate = (value: DateInput) => weekdayDateFormat.format(toDate(value));
 
+/** Nov 30 */
+export const formatMonthDay = (value: DateInput) => monthDayFormat.format(toDate(value));
+
 export const isSameLocalDay = (a: DateInput, b: DateInput) => {
   const left = toDate(a);
   const right = toDate(b);

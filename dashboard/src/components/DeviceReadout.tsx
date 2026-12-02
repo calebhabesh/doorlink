@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useSessionContext } from '../context/SessionContext';
 import { findLiveSession } from '../lib/visits';
-import { formatRecentTime } from '../lib/dateFormat';
+import { formatMonthDay, formatRecentTime, formatShortTime, isSameLocalDay } from '../lib/dateFormat';
 import {
   firmwareState,
   formatDbm,
@@ -33,7 +33,7 @@ export function BatteryGlyph({ percent, className = 'h-3 w-[26px]' }: { percent:
 
 function WifiGlyph({ bars }: { bars: number }) {
   return (
-    <span aria-hidden="true" className="inline-flex h-3 items-end gap-0.5">
+    <span aria-hidden="true" className="inline-flex h-3 shrink-0 items-end gap-0.5">
       {[4, 6, 9, 12].map((height, index) => (
         <span
           key={height}
@@ -57,11 +57,8 @@ function Cell({ label, children, last = false }: { label: string; children: Reac
 const valueClass = 'inline-flex items-center gap-2 text-[15px] font-semibold tabular-nums';
 const missingClass = 'text-sm font-medium text-[#a1a1aa]';
 
-/**
- * Desktop header readout: the doorbell's last reported state. Not a card and
- * not aligned to the background grid. Links to System health.
- */
-export default function DeviceReadout({ now }: { now: number | null }) {
+/** The doorbell's last reported state, shared by the desktop and phone readouts. */
+function useDeviceReadings(now: number | null) {
   const { sessions, systemHealth } = useSessionContext();
   const device = systemHealth?.device;
   const firmware = systemHealth?.firmware;
@@ -89,6 +86,17 @@ export default function DeviceReadout({ now }: { now: number | null }) {
     'Open system health.',
   ].join(' ');
 
+  const lastSeen = device?.lastSeen ?? null;
+  return { live, battery, rssi, running, fwState, fwNote, lastWake, lastSeen, summary };
+}
+
+/**
+ * Desktop header readout: the doorbell's last reported state. Not a card and
+ * not aligned to the background grid. Links to System health.
+ */
+export default function DeviceReadout({ now }: { now: number | null }) {
+  const { live, battery, rssi, running, fwNote, lastWake, summary } = useDeviceReadings(now);
+
   return (
     <Link
       href="/health"
@@ -98,12 +106,12 @@ export default function DeviceReadout({ now }: { now: number | null }) {
       <Cell label="Doorbell">
         {live ? (
           <span className={`${valueClass} text-emerald-300`}>
-            <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.15)]" />
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.15)]" />
             Awake, in a visit
           </span>
         ) : (
           <span className={`${valueClass} text-zinc-300`}>
-            <span className="h-2 w-2 rounded-full bg-zinc-500" />
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-zinc-500" />
             Asleep
           </span>
         )}
@@ -135,6 +143,90 @@ export default function DeviceReadout({ now }: { now: number | null }) {
           ? <span className={valueClass}>{lastWake}</span>
           : <span className={missingClass}>{NOT_REPORTED}</span>}
       </Cell>
+    </Link>
+  );
+}
+
+function CompactCell({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex flex-[1_0_auto] flex-col items-center justify-center gap-[3px] whitespace-nowrap px-1.5 text-center sm:px-3">
+      <span className="text-xs text-[#8b8b94]">{label}</span>
+      {children}
+    </span>
+  );
+}
+
+const compactValue = 'inline-flex items-center gap-1.5 text-[13px] font-semibold tabular-nums';
+const compactMissing = 'text-[13px] font-medium text-[#8b8b94]';
+
+/**
+ * Compact header readout under the xl breakpoint: the same five readings in one
+ * borderless row under the Home wordmark, shortened on phones to fit cleanly.
+ * Missing readings show a dash; the link's label spells them out.
+ */
+export function DeviceReadoutCompact({ now }: { now: number | null }) {
+  const { live, battery, rssi, running, fwState, fwNote, lastWake, lastSeen, summary } = useDeviceReadings(now);
+  const wake = lastSeen
+    ? isSameLocalDay(lastSeen, now ?? Date.now()) ? formatShortTime(lastSeen) : formatMonthDay(lastSeen)
+    : null;
+  const missing = <span className={compactMissing}>—</span>;
+
+  return (
+    <Link
+      href="/health"
+      aria-label={summary}
+      className="flex h-12 items-stretch overflow-x-auto px-2 pb-1.5 text-zinc-100 transition-colors [scrollbar-width:none] [&::-webkit-scrollbar]:hidden hover:bg-white/[0.02] active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 sm:px-4"
+    >
+      <CompactCell label="Doorbell">
+        <span className={`${compactValue} ${live ? 'text-emerald-300' : 'text-zinc-300'}`}>
+          <span
+            aria-hidden="true"
+            className={`h-[7px] w-[7px] shrink-0 rounded-full ${live ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.15)]' : 'bg-zinc-500'}`}
+          />
+          <span>{live ? (<>Awake<span className="hidden md:inline">, in a visit</span></>) : 'Asleep'}</span>
+        </span>
+      </CompactCell>
+      <CompactCell label="Battery">
+        {battery !== null
+          ? (
+            <span className={compactValue} title="Estimated from the last reported battery voltage">
+              <BatteryGlyph percent={battery} className="h-[10px] w-[22px]" />~{battery}%
+            </span>
+          )
+          : missing}
+      </CompactCell>
+      <CompactCell label="Wi-Fi">
+        {rssi !== null
+          ? (
+            <span className={compactValue} title="Signal at the last contact">
+              <WifiGlyph bars={wifiBars(rssi)} />
+              <span>{formatDbm(rssi).replace(' dBm', '')}<span className="hidden sm:inline"> dBm</span></span>
+            </span>
+          )
+          : missing}
+      </CompactCell>
+      <CompactCell label="Firmware">
+        {running
+          ? (
+            <span className="inline-flex items-baseline gap-1.5 text-[13px] font-semibold tabular-nums">
+              <span className={fwState === 'waiting' || fwState === 'rolled-back' ? 'text-amber-300' : undefined}>
+                {formatFirmwareVersion(running)}
+              </span>
+              {fwNote && <span className="hidden text-xs font-medium text-[#8b8b94] md:inline">{fwNote}</span>}
+            </span>
+          )
+          : missing}
+      </CompactCell>
+      <CompactCell label="Last Wake">
+        {wake
+          ? (
+            <span className={compactValue}>
+              <span className="md:hidden">{wake}</span>
+              <span className="hidden md:inline">{lastWake}</span>
+            </span>
+          )
+          : missing}
+      </CompactCell>
     </Link>
   );
 }

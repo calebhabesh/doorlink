@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Bell, ArrowRight, X } from 'lucide-react';
 import Sidebar from './Sidebar';
 import MobileTabBar from './MobileTabBar';
-import DeviceReadout, { BatteryGlyph } from './DeviceReadout';
+import DeviceReadout, { BatteryGlyph, DeviceReadoutCompact } from './DeviceReadout';
 import LogoIcon from './LogoIcon';
 import { ConnectionPill } from './ConnectionStatus';
 import { MOBILE_HEADER_ACTIONS_ID } from './MobileHeaderActions';
@@ -63,30 +63,41 @@ export default function AuthenticatedShell({
         </header>
 
         {/* Mobile header */}
-        <header className={`sticky top-0 z-40 h-[60px] shrink-0 items-center justify-between gap-2 border-b border-[#1c1c20] bg-[#09090b] px-4 xl:hidden ${visitId !== null ? 'hidden' : 'flex'}`}>
+        <header className={`sticky top-0 z-40 shrink-0 border-b border-[#1c1c20] bg-[#09090b] xl:hidden ${visitId !== null ? 'hidden' : ''}`}>
           {isHome ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <LogoIcon className="h-7 w-7 shrink-0" />
-              <span className="text-[19px] font-semibold tracking-[-0.02em]">Doorlink</span>
-              <h1 className="sr-only">Home</h1>
-            </span>
-          ) : (
-            <h1 className="min-w-0 truncate text-[22px] font-bold tracking-[-0.02em]">{route.label}</h1>
-          )}
-          {/* Pages can put header buttons here with <MobileHeaderActions>; the status pills then step aside. */}
-          <span id={MOBILE_HEADER_ACTIONS_ID} className="peer -mr-2 flex shrink-0 items-center gap-0.5 empty:hidden" />
-          <span className="hidden shrink-0 items-center gap-2 peer-empty:flex">
-            {battery !== null && (
-              <span
-                className="inline-flex h-[30px] items-center gap-1.5 rounded-full border border-[#232327] bg-[#111113] px-2.5 text-[13px] font-semibold tabular-nums"
-                title="Estimated from the doorbell's last reported battery voltage"
-              >
-                <BatteryGlyph percent={battery} className="h-[10px] w-[22px]" />
-                ~{battery}%
+            <div className="relative flex h-12 items-center justify-center px-4 pt-1">
+              <span className="flex min-w-0 items-center gap-2">
+                <LogoIcon className="h-7 w-7 shrink-0" />
+                <span className="text-[19px] font-semibold tracking-[-0.02em]">Doorlink</span>
+                <h1 className="sr-only">Home</h1>
               </span>
-            )}
-            <ConnectionPill />
-          </span>
+              {/* Pages can put header buttons here with <MobileHeaderActions>; the status pills then step aside. */}
+              <span id={MOBILE_HEADER_ACTIONS_ID} className="peer absolute right-2 flex shrink-0 items-center gap-0.5 empty:hidden" />
+              <span className="absolute right-4 hidden shrink-0 items-center gap-2 peer-empty:flex">
+                <ConnectionPill />
+              </span>
+            </div>
+          ) : (
+            <div className="flex h-[60px] items-center justify-between gap-2 px-4">
+              <h1 className="min-w-0 truncate text-[22px] font-bold tracking-[-0.02em]">{route.label}</h1>
+              {/* Pages can put header buttons here with <MobileHeaderActions>; the status pills then step aside. */}
+              <span id={MOBILE_HEADER_ACTIONS_ID} className="peer -mr-2 flex shrink-0 items-center gap-0.5 empty:hidden" />
+              <span className="hidden shrink-0 items-center gap-2 peer-empty:flex">
+                {battery !== null && (
+                  <span
+                    className="inline-flex h-[30px] items-center gap-1.5 rounded-full border border-[#232327] bg-[#111113] px-2.5 text-[13px] font-semibold tabular-nums"
+                    title="Estimated from the doorbell's last reported battery voltage"
+                  >
+                    <BatteryGlyph percent={battery} className="h-[10px] w-[22px]" />
+                    ~{battery}%
+                  </span>
+                )}
+                <ConnectionPill />
+              </span>
+            </div>
+          )}
+          {/* Home: the doorbell readings at a glance, like the desktop header strip. */}
+          {isHome && <DeviceReadoutCompact now={now} />}
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col">
