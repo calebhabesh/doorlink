@@ -15,6 +15,8 @@ import ConversationThread from '../../../../components/ConversationThread';
 import VisitHero, { NoPhoto, useReplyWindow, visitSubtitle, visitTitle } from '../../../../components/VisitHero';
 import VisitorPhoto from '../../../../components/VisitorPhoto';
 import PttButton from '../../../../components/PttButton';
+import VisitActionsMenu from '../../../../components/VisitActionsMenu';
+import { copyText } from '../../../../lib/copyText';
 
 const longDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -24,7 +26,12 @@ function useBack() {
   return () => (window.history.length > 1 ? router.back() : router.push('/activity'));
 }
 
-function MobileHeader({ title, status, live }: { title: string; status: string; live: boolean }) {
+/** Media key for opening the photo on screen full size: the cleaned copy when there is one. */
+function fullSizeKey(photo: { imageKey: string; cleanImageKey?: string | null } | null) {
+  return photo ? photo.cleanImageKey || photo.imageKey : null;
+}
+
+function MobileHeader({ title, status, live, actions }: { title: string; status: string; live: boolean; actions?: ReactNode }) {
   const back = useBack();
   return (
     <header className="sticky top-0 z-40 grid h-[60px] shrink-0 grid-cols-[52px_minmax(0,1fr)_52px] items-center border-b border-[#1c1c20] bg-[#09090b] px-1">
@@ -35,7 +42,7 @@ function MobileHeader({ title, status, live }: { title: string; status: string; 
         <h1 className="truncate text-base font-semibold">{title}</h1>
         <p className={`mt-px truncate text-xs font-semibold ${live ? 'text-emerald-400' : 'text-[#a1a1aa]'}`}>{status}</p>
       </div>
-      <span />
+      {actions ?? <span />}
     </header>
   );
 }
@@ -43,12 +50,10 @@ function MobileHeader({ title, status, live }: { title: string; status: string; 
 function CopyId({ sessionId }: { sessionId: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(sessionId);
+    // If the browser blocks copying, the ID is still selectable text.
+    if (await copyText(sessionId)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard blocked (plain http on a phone): the ID is selectable text.
     }
   };
   return (
@@ -144,7 +149,18 @@ function MobileVisit({ session, sessions, now, canReply }: { session: VisitorSes
 
   return (
     <div className="flex flex-col">
-      <MobileHeader title={heading.title} status={heading.status} live={heading.live} />
+      <MobileHeader
+        title={heading.title}
+        status={heading.status}
+        live={heading.live}
+        actions={(
+          <VisitActionsMenu
+            sessionId={session.sessionId}
+            photoKey={fullSizeKey(photo)}
+            buttonClassName="grid h-11 w-11 place-items-center rounded-xl text-zinc-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          />
+        )}
+      />
 
       <div className="relative aspect-[4/3] w-full bg-zinc-900">
         {photo
@@ -232,13 +248,20 @@ function MobileVisit({ session, sessions, now, canReply }: { session: VisitorSes
 function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSession; sessions: VisitorSession[]; now: number; isLatest: boolean }) {
   const [photoKey, setPhotoKey] = useState<string | null>(null);
   const back = useBack();
+  const images = getSessionImages(session);
+  const photo = images.find((image) => image.imageKey === photoKey) ?? images.at(-1) ?? null;
   return (
     <div className="flex flex-col gap-4">
-      <div>
+      <div className="flex items-center justify-between gap-3">
         <button type="button" onClick={back} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-[#2c2c31] bg-[#0c0c0e] px-3.5 text-sm font-semibold text-zinc-200 hover:bg-[#151518] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           Back
         </button>
+        <VisitActionsMenu
+          sessionId={session.sessionId}
+          photoKey={fullSizeKey(photo)}
+          buttonClassName="grid h-10 w-10 place-items-center rounded-[10px] border border-[#2c2c31] bg-[#0c0c0e] text-zinc-200 hover:bg-[#151518] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        />
       </div>
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">

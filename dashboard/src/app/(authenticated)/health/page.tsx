@@ -110,13 +110,13 @@ export default function SystemHealth() {
         {health?.checkedAt ? `Checked ${formatTime(health.checkedAt)}` : 'Waiting for the first check'}
       </p>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 xl:gap-6">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4 xl:gap-6">
         <HealthCard icon={<Server className="w-5 h-5 text-blue-400" />} title="Gateway" status={gatewayStatus} value={gatewayStatus === 'UP' ? 'Online' : error ? 'Unreachable' : 'Checking'} detail={`Process uptime: ${formatDuration(health?.gateway.uptimeSeconds)}`} />
         <HealthCard icon={<Database className="w-5 h-5 text-indigo-400" />} title="PostgreSQL" status={health?.database.status} value={health?.database.status === 'UP' ? 'Connected' : 'Unavailable'} detail={health?.database.detail ?? 'Probe pending'} />
         <HealthCard icon={<HardDrive className="w-5 h-5 text-purple-400" />} title="MinIO" status={health?.storage.status} value={health?.storage.status === 'UP' ? 'Available' : 'Unavailable'} detail={health?.storage.detail ?? 'Probe pending'} />
         <HealthCard icon={<Radio className="w-5 h-5 text-rose-400" />} title="MQTT" status={health?.mqtt.status} value={health?.mqtt.status === 'UP' ? 'Subscribed' : health?.mqtt.status === 'DOWN' ? 'Disconnected' : 'Unknown'} detail={health?.mqtt.lastChangedAt ? `Last state change: ${formatDateTime(health.mqtt.lastChangedAt)}` : 'No connection event observed yet'} />
 
-        <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6 md:col-span-2 xl:col-span-4">
+        <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6 col-span-2 xl:col-span-4">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="flex items-center gap-2.5 text-lg font-semibold"><Cpu aria-hidden="true" className="h-5 w-5 text-emerald-400" />Doorbell</h2>
             <StatusBadge status={health?.device.status} />
@@ -150,11 +150,12 @@ export default function SystemHealth() {
 
 function HealthCard({ icon, title, status, value, detail }: { icon: React.ReactNode; title: string; status?: string; value: string; detail: string }) {
   return (
-    <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6">
-      <div className="mb-5 flex items-start justify-between">{icon}<StatusBadge status={status} /></div>
+    // Two per row on phones, so the padding and value size shrink there.
+    <section className="min-w-0 rounded-[20px] border border-[#232327] bg-[#0c0c0e] p-4 md:rounded-3xl md:p-6">
+      <div className="mb-3 flex items-start justify-between gap-2 md:mb-5">{icon}<StatusBadge status={status} /></div>
       <h2 className="mb-1 text-[13px] font-medium text-[#a1a1aa]">{title}</h2>
-      <p className="text-xl font-bold text-zinc-100">{value}</p>
-      <p className="mt-2 text-[13px] text-[#a1a1aa]">{detail}</p>
+      <p className="text-lg font-bold text-zinc-100 md:text-xl">{value}</p>
+      <p className="mt-1.5 text-[13px] text-[#a1a1aa] [overflow-wrap:anywhere] md:mt-2">{detail}</p>
     </section>
   );
 }
@@ -171,7 +172,7 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
 
 function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6 md:col-span-2 xl:col-span-4">
+    <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6 col-span-2 xl:col-span-4">
       <h2 className="mb-4 flex items-center gap-2.5 text-lg font-semibold">{icon}{title}</h2>
       {children}
     </section>
