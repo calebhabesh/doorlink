@@ -120,6 +120,13 @@ export function dayTitle(value: string | number | Date, now: number): string {
   return monthDayFormat.format(new Date(value));
 }
 
+/** "Today, Dec 2", "Yesterday, Dec 1", else "Mon, Nov 30". */
+export function visitDayLabel(value: string | number | Date, now: number): string {
+  const title = dayTitle(value, now);
+  const date = new Date(value);
+  return title === 'Today' || title === 'Yesterday' ? `${title}, ${monthDayFormat.format(date)}` : shortDateFormat.format(date);
+}
+
 function secondaryDate(title: string, date: Date): string {
   if (title === 'Today' || title === 'Yesterday') return shortDateFormat.format(date);
   if (title === weekdayFormat.format(date)) return monthDayFormat.format(date);

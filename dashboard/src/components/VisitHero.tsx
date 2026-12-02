@@ -6,7 +6,7 @@ import { Camera, ChevronRight, ImageIcon } from 'lucide-react';
 import type { VisitorSession } from '../lib/visitorSessions';
 import { getSessionImages } from '../lib/visitorSessions';
 import { formatShortTime, formatTime, isSameLocalDay } from '../lib/dateFormat';
-import { dayTitle, formatLength, isSessionLive, isUnanswered, plural, visitLengthMs } from '../lib/visits';
+import { formatLength, isSessionLive, isUnanswered, plural, visitDayLabel, visitLengthMs } from '../lib/visits';
 import VisitorPhoto from './VisitorPhoto';
 import PttButton from './PttButton';
 
@@ -103,7 +103,7 @@ function OpenLink({ href }: { href: string }) {
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 px-3 py-2.5">
+    <div className="flex min-w-0 flex-col gap-1 px-3 first:pl-0">
       <dt className="text-xs text-[#8b8b94]">{label}</dt>
       <dd className="truncate text-[15px] font-semibold tabular-nums text-zinc-100">{children}</dd>
     </div>
@@ -112,12 +112,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * Phones: when the visit started, how long it lasted, and whether anyone
- * replied, as three cells split by hairlines like the header readout.
+ * replied, as three cells split by hairlines like the header readout, set
+ * straight on the card rather than in a box of their own.
  */
 function VisitFacts({ session, live }: { session: VisitorSession; live: boolean }) {
   const replies = session.replies.length;
   return (
-    <dl className="grid grid-cols-3 divide-x divide-[#232327] rounded-2xl border border-[#232327] bg-[#111114] xl:hidden">
+    <dl className="-mx-4 grid grid-cols-3 divide-x divide-[#232327] border-t border-[#232327] px-4 pt-3.5 xl:hidden">
       <Fact label="Started">{formatShortTime(session.startedAt)}</Fact>
       <Fact label={live ? 'So far' : 'Lasted'}>{formatLength(visitLengthMs(session))}</Fact>
       <Fact label="Replies">
@@ -221,7 +222,7 @@ export default function VisitHero({
               : (
                 <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">
                   {isLatest ? 'Latest Visit' : 'Earlier Visit'}
-                  <span className="xl:hidden"> · {dayTitle(session.startedAt, now)}</span>
+                  <span className="xl:hidden"> · {visitDayLabel(session.startedAt, now)}</span>
                 </p>
               )}
             <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]">{visitTitle(session)}</h2>
