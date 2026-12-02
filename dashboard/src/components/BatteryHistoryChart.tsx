@@ -31,7 +31,7 @@ const WARNING = '#fbb315';
 const GRID = '#27272a';
 const MARKER_RULE = '#52525b';
 const TEXT_SECONDARY = '#a1a1aa';
-const TEXT_MUTED = '#71717a';
+const TEXT_MUTED = '#8b8b94';
 
 const HEIGHT = 260;
 const MARGIN = { top: 28, right: 20, bottom: 32, left: 48 };
@@ -140,7 +140,7 @@ export default function BatteryHistoryChart({ readings, cycles, lowAlertMillivol
 
   if (points.length === 0) {
     return (
-      <div className="h-[120px] flex items-center justify-center rounded-xl border border-zinc-800 text-sm text-zinc-500">
+      <div className="h-[120px] flex items-center justify-center rounded-xl border border-[#232327] text-sm text-[#a1a1aa]">
         No battery readings stored yet. The next doorbell press records one.
       </div>
     );
@@ -169,14 +169,14 @@ export default function BatteryHistoryChart({ readings, cycles, lowAlertMillivol
             <g key={mv}>
               <line x1={MARGIN.left} x2={MARGIN.left + layout.plotWidth} y1={layout.y(mv)} y2={layout.y(mv)}
                 stroke={GRID} strokeWidth={1} />
-              <text x={MARGIN.left - 8} y={layout.y(mv)} dy="0.32em" textAnchor="end" fontSize={11}
+              <text x={MARGIN.left - 8} y={layout.y(mv)} dy="0.32em" textAnchor="end" fontSize={12}
                 fill={TEXT_MUTED} style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {(mv / 1000).toFixed(1)} V
               </text>
             </g>
           ))}
           {layout.xTicks.map((time) => (
-            <text key={time} x={layout.x(time)} y={HEIGHT - 10} textAnchor="middle" fontSize={11} fill={TEXT_MUTED}>
+            <text key={time} x={layout.x(time)} y={HEIGHT - 10} textAnchor="middle" fontSize={12} fill={TEXT_MUTED}>
               {dayLabel.format(new Date(time))}
             </text>
           ))}
@@ -184,7 +184,7 @@ export default function BatteryHistoryChart({ readings, cycles, lowAlertMillivol
           <line x1={MARGIN.left} x2={MARGIN.left + layout.plotWidth}
             y1={layout.y(lowAlertMillivolts)} y2={layout.y(lowAlertMillivolts)} stroke={WARNING} strokeWidth={1} />
           <text x={MARGIN.left + layout.plotWidth - 4} y={layout.y(lowAlertMillivolts) + 15} textAnchor="end"
-            fontSize={11} fill={TEXT_SECONDARY}>
+            fontSize={12} fill={TEXT_SECONDARY}>
             Low-battery alert {(lowAlertMillivolts / 1000).toFixed(2)} V
           </text>
 
@@ -196,7 +196,7 @@ export default function BatteryHistoryChart({ readings, cycles, lowAlertMillivol
               <g key={cycle.index}>
                 <line x1={cx} x2={cx} y1={MARGIN.top - 8} y2={MARGIN.top + layout.plotHeight}
                   stroke={MARKER_RULE} strokeWidth={1} />
-                <text x={cx} y={MARGIN.top - 12} textAnchor="middle" fontSize={11} fill={TEXT_SECONDARY}>
+                <text x={cx} y={MARGIN.top - 12} textAnchor="middle" fontSize={12} fill={TEXT_SECONDARY}>
                   Charged
                 </text>
               </g>
@@ -235,7 +235,7 @@ export default function BatteryHistoryChart({ readings, cycles, lowAlertMillivol
 
       {activePoint && layout && (
         <div
-          className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-lg border border-zinc-700 bg-zinc-900/95 px-3 py-2 text-xs shadow-lg"
+          className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-lg border border-zinc-700 bg-zinc-900/95 px-3 py-2 text-[13px] shadow-lg"
           style={{ left: tooltipLeft }}
           role="status"
         >

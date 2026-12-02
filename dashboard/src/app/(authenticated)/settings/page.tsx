@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Settings as SettingsIcon, HardDrive, ChevronDown, LogOut } from 'lucide-react';
+import { HardDrive, ChevronDown, LogOut } from 'lucide-react';
 import { useSignOut } from '../../../lib/useSignOut';
 
 interface SystemSettings {
@@ -60,11 +60,11 @@ export default function Settings() {
 
       const savedData: SystemSettings = await response.json();
       setSettings(savedData);
-      showToast('Retention policy updated successfully');
+      showToast('Saved');
     } catch (err) {
       console.error('Failed to save retention policy', err);
       setSettings(previous);
-      showToast('Could not save retention policy', true);
+      showToast('Could not save. Try again.', true);
     } finally {
       setSaving(false);
     }
@@ -75,60 +75,51 @@ export default function Settings() {
       {/* Toast Notification */}
       {toast && (
         <div className="absolute -top-4 right-0 z-50 animate-slide-in">
-          <div className="bg-zinc-900 border border-zinc-800 shadow-2xl rounded-xl px-6 py-4 flex items-center gap-3">
+          <div role="status" className="flex items-center gap-3 rounded-xl border border-[#2c2c31] bg-[#17171a] px-5 py-3.5 shadow-2xl">
             <div className={`w-2 h-2 rounded-full ${toast.isError ? 'bg-rose-500' : 'bg-emerald-500'}`} />
             <p className="text-zinc-200 text-sm font-medium">{toast.message}</p>
           </div>
         </div>
       )}
 
-      <div className="mb-8 flex items-center gap-3">
-        <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-800">
-          <SettingsIcon className="w-6 h-6 text-zinc-400" />
-        </div>
-        <div>
-          <h2 className="text-2xl font-black tracking-tight text-white">System Settings</h2>
-          <p className="text-sm text-zinc-400 font-medium">Configure media retention and system preferences</p>
-        </div>
-      </div>
-
+      {/* The shell header carries the page title. */}
       {loading || !settings ? (
-        <div className="flex-1 flex items-center justify-center">
-          <p className="text-zinc-500 animate-pulse font-mono uppercase tracking-widest text-xs">Loading Preferences…</p>
+        <div className="flex flex-1 items-center justify-center py-12">
+          <p className="text-sm text-[#a1a1aa]">{loading ? 'Loading settings…' : 'Settings are unavailable. Check that the gateway is running.'}</p>
         </div>
       ) : (
         <div className="space-y-6">
           {/* Storage & Event Retention Policy (backed by gateway retention service) */}
-          <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-8 shadow-lg">
-            <div className="flex items-center gap-3 mb-6">
-              <HardDrive className="w-5 h-5 text-purple-400" />
-              <h3 className="text-lg font-bold text-white">Storage & Retention</h3>
-            </div>
-            
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section className="rounded-3xl border border-[#232327] bg-[#0c0c0e] p-6">
+            <h2 className="mb-5 flex items-center gap-2.5 text-lg font-semibold">
+              <HardDrive aria-hidden="true" className="h-5 w-5 text-emerald-400" />
+              Storage and retention
+            </h2>
+
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
-                <h4 className="font-bold text-zinc-200">Event Retention Policy</h4>
-                <p className="text-sm text-zinc-400 mt-1">
+                <h3 id="retention-label" className="text-[15px] font-semibold text-zinc-200">Keep photos and recordings for</h3>
+                <p className="mt-1 text-sm text-[#a1a1aa]">
                   How long to keep visitor recordings and snapshot images before cleanup by the gateway retention job.
                 </p>
               </div>
-              <div className="relative shrink-0">
+              <div className="relative w-fit shrink-0">
                 <select 
                   value={settings.retentionDays}
                   disabled={saving}
                   onChange={(e) => void handleRetentionChange(parseInt(e.target.value, 10))}
-                  aria-label="Event Retention Policy"
-                  className="appearance-none bg-zinc-900 border border-zinc-800 text-zinc-200 text-sm rounded-xl pl-5 pr-10 py-3 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors shadow-inner cursor-pointer disabled:opacity-50"
+                  aria-labelledby="retention-label"
+                  className="h-11 cursor-pointer appearance-none rounded-xl border border-[#2c2c31] bg-[#111113] pl-4 pr-10 text-sm font-medium text-zinc-200 transition-colors focus:border-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60"
                 >
-                  <option value="7">7 Days</option>
-                  <option value="30">30 Days</option>
-                  <option value="90">90 Days</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
                   <option value="0">Forever</option>
                 </select>
-                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
               </div>
             </div>
-          </div>
+          </section>
         </div>
       )}
 
