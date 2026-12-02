@@ -38,7 +38,7 @@ import static org.mockito.Mockito.when;
 class VoiceCleanupServiceTest {
 
     private static final String KEY = "abc-1-visitor.wav";
-    private static final String CLEAN_KEY = "abc-1-visitor-clean-v2.wav";
+    private static final String CLEAN_KEY = "abc-1-visitor-clean-v3.wav";
 
     @Mock
     private MinioService minioService;
@@ -82,7 +82,7 @@ class VoiceCleanupServiceTest {
     @Test
     void replacesACopyMadeByAnOlderFilterAndDeletesIt() {
         VisitorRecording recording = recording();
-        ReflectionTestUtils.setField(recording, "cleanAudioKey", "abc-1-visitor-clean-v1.wav");
+        ReflectionTestUtils.setField(recording, "cleanAudioKey", "abc-1-visitor-clean-v2.wav");
         ReflectionTestUtils.setField(recording, "voiceCleanupVersion", 0);
         when(recordingRepository.findById(11L)).thenReturn(Optional.of(recording));
         when(minioService.readBytes(KEY)).thenReturn(noisyVoice());
@@ -91,7 +91,7 @@ class VoiceCleanupServiceTest {
 
         verify(recordingRepository).recordVoiceCleanup(eq(11L), eq(CLEAN_KEY),
                 any(), any(), any(), any(), eq(VoiceCleanupService.FILTER_VERSION));
-        verify(minioService).deleteFile("abc-1-visitor-clean-v1.wav");
+        verify(minioService).deleteFile("abc-1-visitor-clean-v2.wav");
     }
 
     @Test
@@ -145,7 +145,7 @@ class VoiceCleanupServiceTest {
     @Test
     void namesTheCleanedCopyAfterTheOriginal() {
         assertEquals(CLEAN_KEY, VoiceCleanupService.cleanKeyFor(KEY));
-        assertEquals("abc-clean-v2.wav", VoiceCleanupService.cleanKeyFor("abc"));
+        assertEquals("abc-clean-v3.wav", VoiceCleanupService.cleanKeyFor("abc"));
     }
 
     private void verifyNothingRecorded() {

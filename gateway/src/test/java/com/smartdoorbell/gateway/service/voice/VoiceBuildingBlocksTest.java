@@ -35,6 +35,27 @@ class VoiceBuildingBlocksTest {
     }
 
     @Test
+    void noiseFloorDeepensOnlyUnderASteadyToneAboveOneKilohertz() {
+        int bins = NoiseReducer.FRAME / 2 + 1;
+        double[] noise = new double[bins];
+        java.util.Arrays.fill(noise, 1e-8);
+        noise[93] = 16e-8;   // 2906 Hz, 12 dB over its neighbours
+        noise[94] = 4e-8;    // the same tone, spread into the next bin
+        noise[16] = 16e-8;   // 500 Hz
+        noise[150] = 3e-8;   // 4688 Hz, under 6 dB: ordinary unevenness
+        double floor = 0.25;
+
+        double[] floors = NoiseReducer.floors(noise, floor, 16000);
+
+        assertEquals(floor / 4, floors[93], 1e-12);
+        assertEquals(floor, floors[16], 0);
+        assertEquals(floor, floors[150], 0);
+        assertEquals(floor / 2, floors[94], 1e-12);
+        assertEquals(floor, floors[92], 0);
+        assertEquals(floor, floors[200], 0);
+    }
+
+    @Test
     void highPassResponseMatchesItsDescription() {
         assertEquals(0, attenuation(1000), 0.1);
         assertEquals(-3, attenuation(100), 0.3);

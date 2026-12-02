@@ -5,8 +5,8 @@ package com.smartdoorbell.gateway.service.voice;
  * <ol>
  *   <li>fades out the button's release click at the end ({@link ReleaseClick});</li>
  *   <li>removes DC offset and rumble below about 100 Hz ({@link HighPass});</li>
- *   <li>lowers steady background noise, the hallway's echo and the hiss
- *       above 7 kHz ({@link NoiseReducer});</li>
+ *   <li>lowers steady background noise, steady whistles, the hallway's
+ *       echo and the hiss above 7 kHz ({@link NoiseReducer});</li>
  *   <li>brings the speech to a consistent loudness and limits peaks
  *       ({@link Leveler}).</li>
  * </ol>

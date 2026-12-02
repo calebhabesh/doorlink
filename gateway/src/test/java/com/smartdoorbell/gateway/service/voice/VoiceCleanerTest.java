@@ -161,6 +161,42 @@ class VoiceCleanerTest {
         assertEquals(NoiseReducer.HISS_SHELF_DB, hissChange - result.gainDb(), 1.5);
     }
 
+    /**
+     * A steady whistle like the hallway's 2906 Hz one. What is left of it is
+     * about as loud as the hiss in the same bins, so a whistle 10 dB over the
+     * hiss falls about 8 dB further than the hiss does (its spread into the
+     * neighbouring bins is weaker, so they are cut less).
+     */
+    @Test
+    void turnsASteadyWhistleDownToTheHissAroundIt() {
+        double change = quietToneChange(2906.25);
+
+        assertTrue(change <= VoiceCleaner.NOISE_FLOOR_DB - 6,
+                "the whistle fell only " + -change + " dB, against the hiss's "
+                        + -VoiceCleaner.NOISE_FLOOR_DB);
+    }
+
+    /** Peaks this low in the quietest frames are usually the voice ringing in the room. */
+    @Test
+    void leavesSteadyPeaksBelowOneKilohertzAtTheUsualFloor() {
+        assertEquals(VoiceCleaner.NOISE_FLOOR_DB, quietToneChange(500), 1.5);
+    }
+
+    /**
+     * How much a steady tone about 10 dB over the hiss in its bin falls, apart
+     * from the level gain, in the speechless last 30% of a clip.
+     */
+    private double quietToneChange(double hz) {
+        // Against white noise at -60 dBFS, a -72 dBFS tone stands 10 dB over
+        // the noise in its 31 Hz bin.
+        double[] clip = plus(speech(4, -30), whiteNoise(4, -60, 9), sine(4, hz, -72));
+        VoiceCleaner.Result result = dry.clean(pcm(clip));
+        double[] cleaned = toDouble(result.samples());
+        int from = (int) (clip.length * 0.75);
+        return toneDb(cleaned, hz, from, clip.length) - toneDb(clip, hz, from, clip.length)
+                - result.gainDb();
+    }
+
     @Test
     void learnsTheNoiseAfterTheMicrophoneStartsNotFromItsSilentLeadIn() {
         double[] voice = plus(speech(4, -30), whiteNoise(4, -55, 7));

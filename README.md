@@ -42,7 +42,7 @@ Visitors move, so long exposures blur faces. Firmware 7 lets the gateway choose 
 
 ### Voice Message Cleanup
 
-Recordings from the hallway come in quiet, hissy, and echoey. The gateway filters out rumble, reduces noise and the hallway's echo with spectral suppression tuned to its reverberation time of about 1 s, fades out the click of the button being released, and levels speech to a consistent loudness. Speech level is measured over the speaking parts of each clip and noise over its quietest parts. Across 11 hallway recordings, the median speech level rose from -37.2 to -21.7 dBFS and the median speech-to-noise ratio from 16.2 to 24.2 dB. Echo after words is 2.6 to 3.9 dB quieter than without the echo stage. Each clip takes 0.2 to 1 s on the Pi. A steady tone near 2.5 kHz remains in every recording.
+Recordings from the hallway come in quiet, hissy, and echoey. The gateway filters out rumble, reduces noise and the hallway's echo with spectral suppression tuned to its reverberation time of about 1 s, turns down steady whistles, fades out the click of the button being released, and levels speech to a consistent loudness. Speech level is measured over the speaking parts of each clip and noise over its quietest parts. Across 11 hallway recordings, the median speech level rose from -37.2 to -21.7 dBFS and the median speech-to-noise ratio from 16.2 to 24.4 dB. Echo after words is 2.6 to 3.9 dB quieter than without the echo stage. A steady 2906 Hz whistle in 9 of the 11 recordings, about as loud as the hiss around it, now sits 8 to 13 dB below that hiss. Each clip takes 0.2 to 1 s on the Pi.
 
 ## How It Fits Together
 

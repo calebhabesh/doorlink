@@ -33,6 +33,14 @@ import java.util.Arrays;
  * its earliest reflections, is never counted as echo. Only half of the
  * predicted ringing is removed ({@link #REVERB_WEIGHT}), which shortens the
  * tails without hollowing out sustained vowels.
+ *
+ * <p>Steady tones: a whistle (the hallway recordings carry one at 2906 Hz)
+ * is a narrow peak in the noise profile. The floor alone leaves it standing
+ * just as far above the hiss around it, so a frequency whose noise is more
+ * than {@value #TONE_ABOVE_DB} dB above its neighbours gets a deeper floor,
+ * one that leaves no more of it than of the hiss beside it. Below
+ * {@value #TONE_FROM_HZ} Hz the quietest frames still carry the voice's own
+ * harmonics ringing in the room, so peaks there are left alone.
  */
 final class NoiseReducer {
 
@@ -52,6 +60,14 @@ final class NoiseReducer {
     static final double REVERB_WEIGHT = 0.5;
     /** Smoothing of the power spectrum the echo is predicted from (per frame). */
     private static final double ECHO_SMOOTHING = 0.6;
+    /** A noise-profile peak this far above its neighbours is a steady tone. */
+    static final double TONE_ABOVE_DB = 6;
+    /** Steady tones are looked for from this frequency up. */
+    static final double TONE_FROM_HZ = 1000;
+    /** A peak's neighbours lie within this many bins of it... */
+    private static final int TONE_NEIGHBOURS = 8;
+    /** ...but outside its main lobe: a Hann window spreads a tone over 2 bins either side. */
+    private static final int TONE_LOBE = 2;
     /** Energy below this frequency does not decide which frames are quiet. */
     private static final double QUIET_FROM_HZ = 100;
 
@@ -80,7 +96,7 @@ final class NoiseReducer {
                 sampleRate);
         if (noise == null) return samples.clone();
 
-        double floorGain = Math.pow(10, floorDb / 20);
+        double[] floors = floors(noise, Math.pow(10, floorDb / 20), sampleRate);
         double[] shelf = hissShelf(bins, sampleRate);
         double[] previousClean = new double[bins];
         int delay = Math.max(1, (int) Math.round(REVERB_DELAY_MS / 1000.0 * sampleRate / HOP));
@@ -109,7 +125,7 @@ final class NoiseReducer {
                 double prior = SMOOTHING * previousClean[k] / interference
                         + (1 - SMOOTHING) * Math.max(posterior - 1, 0);
                 prior = Math.max(prior, MIN_PRIOR_SNR);
-                double gain = Math.max(prior / (1 + prior), floorGain);
+                double gain = Math.max(prior / (1 + prior), floors[k]);
                 previousClean[k] = gain * gain * power;
                 gain *= shelf[k];
                 re[k] *= gain;
@@ -132,6 +148,47 @@ final class NoiseReducer {
             cleaned[i] = weight > 1e-9 ? out[FRAME + i] / weight : 0;
         }
         return cleaned;
+    }
+
+    /**
+     * The floor gain per bin: {@code floorGain}, or deeper where the noise
+     * profile has a steady tone, so the tone's remainder is no louder than the
+     * remainder of the hiss around it.
+     */
+    static double[] floors(double[] noise, double floorGain, int sampleRate) {
+        int bins = noise.length;
+        double[] floors = new double[bins];
+        Arrays.fill(floors, floorGain);
+        double above = Math.pow(10, TONE_ABOVE_DB / 10);
+        int fromBin = (int) Math.ceil(TONE_FROM_HZ * FRAME / sampleRate);
+        double[] hiss = new double[bins];
+        double[] around = new double[2 * (TONE_NEIGHBOURS - TONE_LOBE)];
+        for (int k = Math.max(0, fromBin - TONE_LOBE); k < bins; k++) {
+            int count = 0;
+            for (int d = TONE_LOBE + 1; d <= TONE_NEIGHBOURS; d++) {
+                if (k - d >= 0) around[count++] = noise[k - d];
+                if (k + d < bins) around[count++] = noise[k + d];
+            }
+            hiss[k] = median(around, count);
+        }
+        // The window spreads a tone over its peak's neighbours too, so the
+        // deeper floor covers the whole main lobe.
+        for (int peak = fromBin; peak < bins; peak++) {
+            if (noise[peak] <= above * hiss[peak]) continue;
+            for (int k = peak - TONE_LOBE; k <= Math.min(bins - 1, peak + TONE_LOBE); k++) {
+                if (noise[k] > hiss[k]) {
+                    floors[k] = Math.min(floors[k], floorGain * Math.sqrt(hiss[k] / noise[k]));
+                }
+            }
+        }
+        return floors;
+    }
+
+    private static double median(double[] values, int count) {
+        double[] sorted = Arrays.copyOf(values, count);
+        Arrays.sort(sorted);
+        return count % 2 == 1 ? sorted[count / 2]
+                : 0.5 * (sorted[count / 2 - 1] + sorted[count / 2]);
     }
 
     /** Average power per bin of the quietest frames, or null when there are none. */
