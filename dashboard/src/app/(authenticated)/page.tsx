@@ -65,7 +65,8 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-wrap items-start gap-4 xl:gap-6">
+    // Desktop: the two columns sit centred as one block, as wide as their caps allow.
+    <div className="flex flex-wrap items-start gap-4 xl:mx-auto xl:w-full xl:max-w-[calc(clamp(480px,calc((100vh-500px)*1.6),1152px)+424px)] xl:gap-6">
       {/* Desktop: the column's width follows the window height, so the 16:10 photo shrinks as a whole and the Conversation card stays in view. */}
       <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 xl:gap-6 xl:max-w-[clamp(480px,calc((100vh-500px)*1.6),1152px)]">
         <VisitHero session={session} now={now} isLatest={isLatest} photoKey={photoKey} onPhotoChange={showPhoto} openHref={visitHref(session)} />

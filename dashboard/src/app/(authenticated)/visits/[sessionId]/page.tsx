@@ -252,7 +252,8 @@ function DesktopVisit({ session, sessions, now, isLatest }: { session: VisitorSe
   const images = getSessionImages(session);
   const photo = images.find((image) => image.imageKey === photoKey) ?? images.at(-1) ?? null;
   return (
-    <div className="flex flex-col gap-4">
+    // Centred as one block with the Back row, matching Home.
+    <div className="mx-auto flex w-full max-w-[calc(clamp(480px,calc((100vh-500px)*1.6),1152px)+444px)] flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <button type="button" onClick={back} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-[#2c2c31] bg-[#0c0c0e] px-3.5 text-sm font-semibold text-zinc-200 hover:bg-[#151518] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
