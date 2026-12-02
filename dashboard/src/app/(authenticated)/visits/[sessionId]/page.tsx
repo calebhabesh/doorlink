@@ -13,7 +13,7 @@ import { useMediaQuery } from '../../../../lib/useMediaQuery';
 import { formatShortTime, formatTime } from '../../../../lib/dateFormat';
 import { formatLength, isSessionLive, photoCount, visitHeading, visitHref, visitLengthMs } from '../../../../lib/visits';
 import ConversationThread from '../../../../components/ConversationThread';
-import VisitHero, { NoPhoto, useReplyWindow, visitSubtitle, visitTitle } from '../../../../components/VisitHero';
+import VisitHero, { NoPhoto, useReplyWindow, visitSubtitle, VisitTitleText } from '../../../../components/VisitHero';
 import VisitorPhoto from '../../../../components/VisitorPhoto';
 import PttButton from '../../../../components/PttButton';
 import VisitActionsMenu from '../../../../components/VisitActionsMenu';
@@ -210,7 +210,7 @@ function MobileVisit({ session, sessions, now, canReply }: { session: VisitorSes
       )}
 
       <div className="px-4 pb-1 pt-3">
-        <h2 className="text-[21px] font-bold tracking-[-0.02em]">{visitTitle(session)}</h2>
+        <h2 className="text-[21px] font-bold tracking-[-0.02em]"><VisitTitleText session={session} /></h2>
         <p className="mt-1.5 text-sm text-[#a1a1aa]">{visitSubtitle(session, now)}</p>
       </div>
 

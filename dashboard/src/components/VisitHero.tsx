@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, type ReactNode } from 'react';
-import { Camera, ChevronRight, ImageIcon } from 'lucide-react';
+import { Fragment, useRef, type ReactNode } from 'react';
+import { Bell, Camera, ChevronRight, ImageIcon, Mic, Radio, type LucideIcon } from 'lucide-react';
 import type { VisitorSession } from '../lib/visitorSessions';
 import { getSessionImages } from '../lib/visitorSessions';
 import { formatShortTime, formatTime, isSameLocalDay } from '../lib/dateFormat';
-import { formatLength, isSessionLive, isUnanswered, plural, visitDayLabel, visitLengthMs } from '../lib/visits';
+import { formatLength, isSessionLive, isUnanswered, plural, visitDayLabel, visitKind, visitLengthMs, type VisitKind } from '../lib/visits';
 import VisitorPhoto from './VisitorPhoto';
 import PttButton from './PttButton';
 
@@ -17,6 +17,20 @@ export function visitTitle(session: VisitorSession): string {
   const parts = [plural(Math.max(1, session.pressCount), 'Press', 'Presses')];
   if (session.recordingCount > 0) parts.push(plural(session.recordingCount, 'Voice Message', 'Voice Messages'));
   return parts.join(' · ');
+}
+
+/**
+ * visitTitle for display: each part stays on one line, so a long title wraps
+ * after a dot ("2 Presses ·" / "1 Voice Message"), not inside a part.
+ */
+export function VisitTitleText({ session }: { session: VisitorSession }) {
+  const parts = visitTitle(session).split(' · ');
+  return parts.map((part, index) => (
+    <Fragment key={part}>
+      <span className="whitespace-nowrap">{part}{index < parts.length - 1 && ' ·'}</span>
+      {index < parts.length - 1 && ' '}
+    </Fragment>
+  ));
 }
 
 /** "Started 6:40:12 PM · 1 reply sent", with the day when it was not today. */
@@ -98,6 +112,26 @@ function OpenLink({ href }: { href: string }) {
       Open
       <ChevronRight aria-hidden="true" className="h-4 w-4 text-[#a1a1aa]" />
     </Link>
+  );
+}
+
+/**
+ * The tile beside the visit's title. Icons and kinds match the Recent Visits
+ * badges (amber = a message waiting for a reply, sky = you replied); a visit
+ * with presses only is emerald, the visitor colour, rather than grey.
+ */
+const KIND_TILE: Record<VisitKind, { icon: LucideIcon; className: string }> = {
+  unanswered: { icon: Mic, className: 'bg-amber-400/[0.12] text-amber-300' },
+  replied: { icon: Radio, className: 'bg-sky-400/[0.12] text-sky-300' },
+  press: { icon: Bell, className: 'bg-emerald-400/[0.12] text-emerald-300' },
+};
+
+function KindTile({ session }: { session: VisitorSession }) {
+  const tile = KIND_TILE[visitKind(session)];
+  return (
+    <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl xl:h-14 xl:w-14 xl:rounded-2xl ${tile.className}`}>
+      <tile.icon className="h-5 w-5 xl:h-6 xl:w-6" />
+    </span>
   );
 }
 
@@ -222,17 +256,20 @@ export default function VisitHero({
 
       <div className="flex flex-col gap-3.5 p-4 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between xl:gap-5 xl:p-6">
         <div className="flex items-center justify-between gap-3 xl:block xl:min-w-0">
-          <div className="min-w-0">
-            {live
-              ? <p className="mb-1 text-[13px] font-semibold text-emerald-400 xl:mb-1.5">At the door now</p>
-              : (
-                <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">
-                  {isLatest ? 'Latest Visit' : 'Earlier Visit'}
-                  <span className="xl:hidden"> · {visitDayLabel(session.startedAt, now)}</span>
-                </p>
-              )}
-            <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]">{visitTitle(session)}</h2>
-            <p className="mt-2 hidden text-sm text-[#a1a1aa] xl:block">{visitSubtitle(session, now)}</p>
+          <div className="flex min-w-0 items-center gap-3 xl:gap-4">
+            <KindTile session={session} />
+            <div className="min-w-0">
+              {live
+                ? <p className="mb-1 text-[13px] font-semibold text-emerald-400 xl:mb-1.5">At the door now</p>
+                : (
+                  <p className="mb-1 text-[13px] font-semibold text-[#a1a1aa] xl:mb-1.5">
+                    {isLatest ? 'Latest Visit' : 'Earlier Visit'}
+                    <span className="xl:hidden"> · {visitDayLabel(session.startedAt, now)}</span>
+                  </p>
+                )}
+              <h2 className="text-[21px] font-bold tracking-[-0.02em] xl:text-[28px]"><VisitTitleText session={session} /></h2>
+              <p className="mt-2 hidden text-sm text-[#a1a1aa] xl:block">{visitSubtitle(session, now)}</p>
+            </div>
           </div>
           {openHref && <OpenLink href={openHref} />}
         </div>
