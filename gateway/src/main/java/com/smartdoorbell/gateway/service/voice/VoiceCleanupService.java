@@ -30,7 +30,7 @@ import java.util.concurrent.Executors;
 public class VoiceCleanupService {
 
     private static final Logger logger = LoggerFactory.getLogger(VoiceCleanupService.class);
-    static final int FILTER_VERSION = 1;
+    static final int FILTER_VERSION = 2;
 
     private final MinioService minioService;
     private final VisitorRecordingRepository recordingRepository;

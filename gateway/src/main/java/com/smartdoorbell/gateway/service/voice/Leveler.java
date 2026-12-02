@@ -4,9 +4,11 @@ package com.smartdoorbell.gateway.service.voice;
  * Brings speech to a consistent loudness with one gain for the whole clip,
  * then a peak limiter so nothing clips.
  *
- * <p>The boost is capped at 18 dB: past that the remaining noise and the
- * microphone's own hiss come up with the voice. A clip with no speech blocks
- * (see {@link VoiceLevels}) keeps its level.
+ * <p>The boost is capped at 21 dB: past that the remaining noise and the
+ * microphone's own hiss come up with the voice. Visitors in the hallway
+ * record at about -37 dBFS, and the echo reduction takes about 3 dB more off
+ * the measured speech, so a lower cap left most messages short of the target.
+ * A clip with no speech blocks (see {@link VoiceLevels}) keeps its level.
  *
  * <p>The limiter looks 3 ms ahead, so the gain is already down when a peak
  * (the button's click, a knock) arrives, and recovers over about 60 ms. Its
@@ -16,7 +18,7 @@ package com.smartdoorbell.gateway.service.voice;
 final class Leveler {
 
     static final double TARGET_DB = -20;
-    static final double MAX_BOOST_DB = 18;
+    static final double MAX_BOOST_DB = 21;
     static final double MAX_CUT_DB = -12;
     static final double CEILING = Math.pow(10, -1 / 20.0);
     static final int LOOKAHEAD = 48;

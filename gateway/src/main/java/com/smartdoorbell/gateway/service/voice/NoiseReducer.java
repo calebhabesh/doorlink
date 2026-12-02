@@ -3,7 +3,8 @@ package com.smartdoorbell.gateway.service.voice;
 import java.util.Arrays;
 
 /**
- * Spectral noise reduction with a noise profile learned from each clip.
+ * Spectral noise and echo reduction with a noise profile learned from each
+ * clip.
  *
  * <p>The clip is cut into 32 ms frames (75% overlap). The noise spectrum is
  * the average spectrum of the quietest 15% of frames, so it follows whatever
@@ -21,6 +22,17 @@ import java.util.Arrays;
  * <p>Frames that reach into digital silence (the zeros before the microphone
  * starts) are not used for the noise profile; they would make the noise look
  * like nothing and switch the reduction off.
+ *
+ * <p>Echo: in a reverberant space each sound keeps ringing after it stops,
+ * and the ringing dies away at a rate set by the room's reverberation time
+ * (the time to fall by 60 dB). The late part of that ringing is estimated per
+ * frequency from what was heard {@value #REVERB_DELAY_MS} ms earlier, decayed
+ * at the room's rate (Lebart, Boucher and Denbigh, 2001), and treated like
+ * extra noise in the same gain, so the same floor limits the cut. Sound from
+ * the last {@value #REVERB_DELAY_MS} ms, which carries the voice itself and
+ * its earliest reflections, is never counted as echo. Only half of the
+ * predicted ringing is removed ({@link #REVERB_WEIGHT}), which shortens the
+ * tails without hollowing out sustained vowels.
  */
 final class NoiseReducer {
 
@@ -34,6 +46,12 @@ final class NoiseReducer {
     static final double HISS_SHELF_START_HZ = 6800;
     static final double HISS_SHELF_FULL_HZ = 7400;
     static final double HISS_SHELF_DB = -12;
+    /** Echo older than this is reduced; anything more recent is left alone. */
+    static final int REVERB_DELAY_MS = 48;
+    /** Fraction of the predicted late echo that counts as noise. */
+    static final double REVERB_WEIGHT = 0.5;
+    /** Smoothing of the power spectrum the echo is predicted from (per frame). */
+    private static final double ECHO_SMOOTHING = 0.6;
     /** Energy below this frequency does not decide which frames are quiet. */
     private static final double QUIET_FROM_HZ = 100;
 
@@ -44,9 +62,10 @@ final class NoiseReducer {
      * @param first index of the first sample that is not digital silence
      * @param end index after the last sample that is not digital silence
      * @param floorDb the deepest cut for any frequency, e.g. -12
+     * @param reverbSeconds the room's reverberation time; 0 turns echo reduction off
      */
     static double[] reduce(double[] samples, int first, int end, double floorDb,
-                           int sampleRate) {
+                           double reverbSeconds, int sampleRate) {
         int n = samples.length;
         int bins = FRAME / 2 + 1;
         double[] padded = new double[n + 2 * FRAME];
@@ -64,6 +83,14 @@ final class NoiseReducer {
         double floorGain = Math.pow(10, floorDb / 20);
         double[] shelf = hissShelf(bins, sampleRate);
         double[] previousClean = new double[bins];
+        int delay = Math.max(1, (int) Math.round(REVERB_DELAY_MS / 1000.0 * sampleRate / HOP));
+        // Power falls by 60 dB per reverberation time, so over the delay it
+        // keeps 10^(-6 * delay / reverbSeconds) of itself.
+        double echoGain = reverbSeconds > 0
+                ? REVERB_WEIGHT * Math.pow(10, -6.0 * delay * HOP / sampleRate / reverbSeconds)
+                : 0;
+        double[] smoothed = new double[bins];
+        double[][] history = new double[delay + 1][bins];
         double[] out = new double[padded.length];
         double[] norm = new double[padded.length];
         for (int frame = 0; frame < frames; frame++) {
@@ -72,8 +99,14 @@ final class NoiseReducer {
             fft.transform(re, im, false);
             for (int k = 0; k < bins; k++) {
                 double power = re[k] * re[k] + im[k] * im[k];
-                double posterior = power / noise[k];
-                double prior = SMOOTHING * previousClean[k] / noise[k]
+                smoothed[k] = ECHO_SMOOTHING * smoothed[k] + (1 - ECHO_SMOOTHING) * power;
+                // history holds the last delay + 1 frames; this slot is the oldest.
+                double[] earlier = history[(frame + 1) % (delay + 1)];
+                double echo = echoGain * Math.max(earlier[k] - noise[k], 0);
+                history[frame % (delay + 1)][k] = smoothed[k];
+                double interference = noise[k] + echo;
+                double posterior = power / interference;
+                double prior = SMOOTHING * previousClean[k] / interference
                         + (1 - SMOOTHING) * Math.max(posterior - 1, 0);
                 prior = Math.max(prior, MIN_PRIOR_SNR);
                 double gain = Math.max(prior / (1 + prior), floorGain);

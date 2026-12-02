@@ -43,6 +43,56 @@ final class SyntheticVoices {
         return wave;
     }
 
+    /**
+     * Adds a room's echo: four parallel feedback comb filters (Schroeder)
+     * whose ringing falls by 60 dB in {@code reverbSeconds}, mixed in so the
+     * echo carries as much energy as the dry sound.
+     */
+    static double[] reverberate(double[] dry, double reverbSeconds) {
+        double[] delaysMs = {29.7, 37.1, 41.1, 43.7};
+        double[] wet = new double[dry.length];
+        for (double delayMs : delaysMs) {
+            int delay = (int) Math.round(delayMs * RATE / 1000);
+            double feedback = Math.pow(10, -3 * (delayMs / 1000) / reverbSeconds);
+            double[] comb = new double[dry.length];
+            for (int i = 0; i < dry.length; i++) {
+                comb[i] = (i >= delay ? dry[i - delay] + feedback * comb[i - delay] : 0);
+                wet[i] += comb[i];
+            }
+        }
+        double dryEnergy = 0;
+        double wetEnergy = 0;
+        for (int i = 0; i < dry.length; i++) {
+            dryEnergy += dry[i] * dry[i];
+            wetEnergy += wet[i] * wet[i];
+        }
+        double scale = Math.sqrt(dryEnergy / wetEnergy);
+        double[] out = new double[dry.length];
+        for (int i = 0; i < dry.length; i++) out[i] = dry[i] + scale * wet[i];
+        return out;
+    }
+
+    /**
+     * Level of the echo tails relative to the syllables, in dB: the energy
+     * from 30 ms after each syllable ends until the next one starts, against
+     * the middle of the syllables. Lower means less echo.
+     */
+    static double tailToSyllableDb(double[] samples) {
+        int period = samples(ON_SECONDS + OFF_SECONDS);
+        int on = samples(ON_SECONDS);
+        int voicedEnd = (int) (samples.length * 0.7);
+        double tail = 0;
+        double syllable = 0;
+        for (int i = period; i < voicedEnd; i++) {
+            int phase = i % period;
+            if (phase >= on + samples(0.03)) tail += samples[i] * samples[i];
+            else if (phase >= samples(0.05) && phase < on - samples(0.05)) syllable += samples[i] * samples[i];
+        }
+        double tailSpan = OFF_SECONDS - 0.03;
+        double syllableSpan = ON_SECONDS - 0.10;
+        return 10 * Math.log10((tail / tailSpan) / (syllable / syllableSpan));
+    }
+
     static double[] plus(double[]... parts) {
         double[] sum = new double[parts[0].length];
         for (double[] part : parts) {
