@@ -111,7 +111,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * Phones: when the visit started, how long it lasted, and whether anyone
+ * Phones: when the visit started, its duration, and whether anyone
  * replied, in three columns lined up like the Today card's counts, under a
  * hairline and straight on the card rather than in a box of their own.
  */
@@ -120,7 +120,7 @@ function VisitFacts({ session, live }: { session: VisitorSession; live: boolean 
   return (
     <dl className="-mx-4 grid grid-cols-3 gap-2 border-t border-[#232327] px-4 pt-3.5 xl:hidden">
       <Fact label="Started">{formatShortTime(session.startedAt)}</Fact>
-      <Fact label={live ? 'So far' : 'Lasted'}>{formatLength(visitLengthMs(session))}</Fact>
+      <Fact label={live ? 'So far' : 'Duration'}>{formatLength(visitLengthMs(session))}</Fact>
       <Fact label="Replies">
         {replies > 0
           ? <span className="text-sky-300">{replies}</span>

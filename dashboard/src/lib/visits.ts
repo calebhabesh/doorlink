@@ -17,9 +17,14 @@ export function findLiveSession(sessions: VisitorSession[], now: number | null):
 /** The full-page visit view. */
 export const visitHref = (session: Pick<VisitorSession, 'sessionId'>) => `/visits/${encodeURIComponent(session.sessionId)}`;
 
-/** startedAt to closedAt, or to lastActivityAt while the visit has not closed. */
+/**
+ * startedAt to when the visit ended: closedAt, or endsAt for a visit that
+ * timed out without one (the same time the Ended pill shows), or
+ * lastActivityAt while it is still live.
+ */
 export function visitLengthMs(session: VisitorSession): number {
-  const end = Date.parse(session.closedAt ?? session.lastActivityAt);
+  const end = Date.parse(session.closedAt
+    ?? (isSessionLive(session, Date.now()) ? session.lastActivityAt : session.endsAt));
   return Math.max(0, end - Date.parse(session.startedAt));
 }
 

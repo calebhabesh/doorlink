@@ -91,9 +91,10 @@ export function mergeSession(existing: VisitorSession, incoming: VisitorSession)
   const isExistingClosed = existing.status === 'CLOSED' || Boolean(existing.closedAt);
   const isIncomingClosed = incoming.status === 'CLOSED' || Boolean(incoming.closedAt);
   const status = (isExistingClosed || isIncomingClosed) ? 'CLOSED' : incoming.status;
-  const closedAt = isExistingClosed
-    ? (existing.closedAt ?? incoming.closedAt ?? new Date().toISOString())
-    : incoming.closedAt;
+  // Never stamp a close time here: a visit that timed out has no closedAt, and
+  // filling one in with the current time made its end and length grow on every
+  // refresh. Its end is endsAt, which the gateway reports.
+  const closedAt = existing.closedAt ?? incoming.closedAt;
 
   // Merge presses: deduplicate by pressId or id or pressNumber
   const pressMap = new Map<string | number, VisitorPress>();

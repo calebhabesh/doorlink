@@ -89,7 +89,7 @@ function VisitDetails({ session, now }: { session: VisitorSession; now: number }
           ? <span className="font-semibold text-emerald-400">At the door now</span>
           : <span className="font-mono tabular-nums">{formatTime(session.closedAt ?? session.endsAt)}</span>}
       </DetailRow>
-      {!live && <DetailRow label="Lasted"><span className="tabular-nums">{formatLength(visitLengthMs(session))}</span></DetailRow>}
+      {!live && <DetailRow label="Duration"><span className="tabular-nums">{formatLength(visitLengthMs(session))}</span></DetailRow>}
       <DetailRow label="Presses"><span className="tabular-nums">{session.pressCount}</span></DetailRow>
       <DetailRow label="Photos"><span className="tabular-nums">{photoCount(session)}</span></DetailRow>
       <DetailRow label="Messages · replies"><span className="tabular-nums">{session.recordingCount} · {session.replies.length}</span></DetailRow>
