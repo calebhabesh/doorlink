@@ -314,9 +314,10 @@ static esp_err_t write_http_part(esp_http_client_handle_t client,
     return ESP_OK;
 }
 
-static esp_err_t perform_bounded_post(esp_http_client_handle_t client,
-                                      const char *body, size_t body_len,
-                                      int64_t deadline_us, int *status_code)
+/* Sends a request with an optional body and reads the response headers. */
+static esp_err_t perform_bounded_request(esp_http_client_handle_t client,
+                                         const char *body, size_t body_len,
+                                         int64_t deadline_us, int *status_code)
 {
     if (body_len > INT_MAX) return ESP_ERR_INVALID_SIZE;
     esp_err_t err = apply_http_deadline(client, deadline_us);
@@ -434,7 +435,7 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
 #endif
     ESP_LOGI(TAG, "Sending early %s trigger id=%s (timeout=%d ms)", event_type, event_id, config.timeout_ms);
     int status_code = 0;
-    esp_err_t err = perform_bounded_post(
+    esp_err_t err = perform_bounded_request(
         client, body, (size_t)body_len, deadline_us, &status_code);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "Early trigger HTTP status=%d", status_code);
@@ -484,11 +485,66 @@ static esp_err_t post_gateway_json(const char *url, const char *body,
     esp_http_client_set_header(client, "X-API-Key", GATEWAY_API_KEY);
 #endif
     int status = 0;
-    esp_err_t err = perform_bounded_post(
+    esp_err_t err = perform_bounded_request(
         client, body, body ? strlen(body) : 0, deadline_us, &status);
     if (err == ESP_OK) {
         if (status < 200 || status >= 300) err = ESP_FAIL;
     }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    return err;
+}
+
+esp_err_t wifi_bringup_get_gateway_body(const char *url, char *body,
+                                        size_t body_size, size_t *body_len,
+                                        int timeout_ms)
+{
+    if (!url || !body || body_size == 0 || body_size > INT_MAX || !body_len) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *body_len = 0;
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = timeout_ms > 0 ? timeout_ms : 5000,
+        .disable_auto_redirect = true,
+    };
+    const int64_t deadline_us =
+        esp_timer_get_time() + (int64_t)config.timeout_ms * 1000LL;
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return ESP_ERR_NO_MEM;
+#ifdef GATEWAY_API_KEY
+    esp_http_client_set_header(client, "X-API-Key", GATEWAY_API_KEY);
+#endif
+    int status = 0;
+    esp_err_t err = perform_bounded_request(client, NULL, 0, deadline_us, &status);
+    if (err == ESP_OK && status != 200) {
+        ESP_LOGW(TAG, "GET %s returned HTTP %d", url, status);
+        err = ESP_FAIL;
+    }
+    /* Spring may send JSON chunked, so read until the body is complete
+     * rather than trusting the Content-Length. */
+    size_t used = 0;
+    while (err == ESP_OK) {
+        err = apply_http_deadline(client, deadline_us);
+        if (err != ESP_OK) break;
+        if (used == body_size) {
+            if (!esp_http_client_is_complete_data_received(client)) {
+                err = ESP_ERR_INVALID_SIZE;
+            }
+            break;
+        }
+        int read = esp_http_client_read(client, body + used,
+                                        (int)(body_size - used));
+        if (read == -ESP_ERR_HTTP_EAGAIN) continue;
+        if (read < 0) {
+            err = ESP_FAIL;
+            break;
+        }
+        if (read == 0) break;
+        used += (size_t)read;
+    }
+    if (err == ESP_OK) *body_len = used;
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
     return err;
@@ -555,7 +611,7 @@ esp_err_t wifi_bringup_upload_jpeg_timeout(const uint8_t *jpeg,
 {
     return wifi_bringup_upload_event_timeout(
         jpeg, jpeg_len, NULL, 0, event_type, event_id, device_id,
-        firmware_version, 0, timeout_ms);
+        firmware_version, 0, NULL, timeout_ms);
 }
 
 esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
@@ -567,6 +623,7 @@ esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
                                             const char *device_id,
                                             const char *firmware_version,
                                             uint32_t battery_millivolts,
+                                            const camera_photo_settings_t *photo_settings,
                                             int timeout_ms)
 {
     const bool has_image = jpeg && jpeg_len >= 4;
@@ -618,6 +675,35 @@ esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
         boundary, firmware_version ? firmware_version : "",
         boundary, rssi_text,
         boundary, battery_text);
+    /*
+     * The settings the photo was taken with (firmware 7). Older gateways
+     * ignore unknown fields; exposure and gain are left out if the sensor
+     * could not be read.
+     */
+    char camera_head[512] = "";
+    int camera_head_len = 0;
+    if (has_image && photo_settings) {
+        camera_head_len = snprintf(
+            camera_head, sizeof(camera_head),
+            "--%s\r\n"
+            "Content-Disposition: form-data; name=\"cameraProfile\"\r\n\r\n"
+            "%u\r\n",
+            boundary, (unsigned)photo_settings->tuning.profile);
+        if (camera_head_len >= 0 && (size_t)camera_head_len < sizeof(camera_head) &&
+            photo_settings->sensor_values_valid) {
+            camera_head_len += snprintf(
+                camera_head + camera_head_len,
+                sizeof(camera_head) - (size_t)camera_head_len,
+                "--%s\r\n"
+                "Content-Disposition: form-data; name=\"exposureLines\"\r\n\r\n"
+                "%u\r\n"
+                "--%s\r\n"
+                "Content-Disposition: form-data; name=\"sensorGainX16\"\r\n\r\n"
+                "%u\r\n",
+                boundary, (unsigned)photo_settings->exposure_lines,
+                boundary, (unsigned)photo_settings->gain_x16);
+        }
+    }
     int image_head_len = snprintf(
         image_head, sizeof(image_head),
         "--%s\r\n"
@@ -631,12 +717,14 @@ esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
         "Content-Type: audio/wav\r\n\r\n",
         boundary);
     if (event_head_len < 0 || (size_t)event_head_len >= sizeof(event_head) ||
+        camera_head_len < 0 || (size_t)camera_head_len >= sizeof(camera_head) ||
         image_head_len < 0 || (size_t)image_head_len >= sizeof(image_head) ||
         audio_head_len < 0 || (size_t)audio_head_len >= sizeof(audio_head)) {
         return ESP_ERR_INVALID_SIZE;
     }
 
-    size_t total_len = (size_t)event_head_len + strlen(terminator);
+    size_t total_len = (size_t)event_head_len + (size_t)camera_head_len +
+                       strlen(terminator);
     if (has_image) {
         total_len += (size_t)image_head_len + jpeg_len;
     }
@@ -678,6 +766,10 @@ esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
     if (err == ESP_OK) {
         err = write_http_part(client, "event head", event_head,
                               (size_t)event_head_len, deadline_us);
+    }
+    if (err == ESP_OK && camera_head_len > 0) {
+        err = write_http_part(client, "camera settings", camera_head,
+                              (size_t)camera_head_len, deadline_us);
     }
     if (err == ESP_OK && has_image) {
         err = write_http_part(client, "image head", image_head,

@@ -27,3 +27,6 @@ run_test controller_logic_test \
 
 run_test ota_logic_test \
   "$repo_dir/tests/firmware/ota_logic_test.cpp"
+
+run_test camera_tuning_logic_test \
+  "$repo_dir/tests/firmware/camera_tuning_logic_test.cpp"

@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "camera_tuning.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -47,7 +48,15 @@ esp_err_t wifi_bringup_upload_event_timeout(const uint8_t *jpeg,
                                             const char *device_id,
                                             const char *firmware_version,
                                             uint32_t battery_millivolts,
+                                            const camera_photo_settings_t *photo_settings,
                                             int timeout_ms);
+/*
+ * GETs a gateway URL with the API key and copies a 200 response's body into
+ * body (not NUL-terminated). A body larger than body_size is an error.
+ */
+esp_err_t wifi_bringup_get_gateway_body(const char *url, char *body,
+                                        size_t body_size, size_t *body_len,
+                                        int timeout_ms);
 esp_err_t wifi_bringup_close_session(const char *session_id, int timeout_ms);
 /* Tells the gateway the session ends ends_in_ms from now. */
 esp_err_t wifi_bringup_report_session_end(const char *session_id,

@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "camera_tuning.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -14,6 +15,7 @@ typedef struct {
     size_t size;
     uint16_t width;
     uint16_t height;
+    camera_photo_settings_t settings;
 } camera_owned_jpeg_t;
 
 /*
@@ -25,6 +27,13 @@ typedef struct {
  */
 esp_err_t camera_capture_qxga_owned(camera_owned_jpeg_t *result);
 esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int timeout_ms);
+/*
+ * As above with the given settings, which the caller has validated
+ * (camera_tuning_logic.hpp); NULL means CAMERA_TUNING_BASELINE.
+ */
+esp_err_t camera_capture_qxga_owned_tuned(camera_owned_jpeg_t *result,
+                                          const camera_tuning_t *tuning,
+                                          int timeout_ms);
 void camera_capture_release(camera_owned_jpeg_t *result);
 
 #ifdef __cplusplus

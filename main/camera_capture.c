@@ -18,13 +18,14 @@ static const char *TAG = "camera_capture";
 #endif
 #define CAMERA_MAINS_HZ 60
 
-#ifndef CAMERA_GAIN_CEILING
-#define CAMERA_GAIN_CEILING 0x0020 /* 2.0x real gain ceiling (32 / 16 = 2.0x) - eliminates vertical FPN line noise */
-#endif
-
-#ifndef CAMERA_MAX_EXPOSURE_LINES
-#define CAMERA_MAX_EXPOSURE_LINES 0 /* Full AEC shutter integration for max image quality */
-#endif
+/*
+ * Gain ceiling, exposure cap, and JPEG quality come from camera_tuning_t:
+ * the gateway's choice when one is stored, otherwise CAMERA_TUNING_BASELINE
+ * (2.0x gain, no exposure cap, quality 12), which firmware 6 used for every
+ * photo. The 2.0x cap kept the OV5640's column stripes down, at the cost of
+ * up to ~220 ms exposures and motion blur in dim light; the gateway now
+ * removes stripes and grain, so profiles trade gain for shorter exposures.
+ */
 
 #ifndef CONFIG_SMART_DOORBELL_CAMERA_CONVERGENCE_FRAMES
 #define CONFIG_SMART_DOORBELL_CAMERA_CONVERGENCE_FRAMES 0
@@ -40,6 +41,26 @@ static bool jpeg_has_markers(const camera_fb_t *frame)
            frame->buf[0] == 0xff && frame->buf[1] == 0xd8 &&
            frame->buf[frame->len - 2] == 0xff &&
            frame->buf[frame->len - 1] == 0xd9;
+}
+
+/* Current AEC exposure (whole lines) and gain (16 = 1.0x) from the sensor. */
+static bool read_aec_state(sensor_t *sensor, uint16_t *exposure_lines,
+                           uint16_t *gain_x16)
+{
+    int r3500 = sensor->get_reg(sensor, 0x3500, 0xff);
+    int r3501 = sensor->get_reg(sensor, 0x3501, 0xff);
+    int r3502 = sensor->get_reg(sensor, 0x3502, 0xff);
+    int r350a = sensor->get_reg(sensor, 0x350a, 0xff);
+    int r350b = sensor->get_reg(sensor, 0x350b, 0xff);
+    if (r3500 < 0 || r3501 < 0 || r3502 < 0 || r350a < 0 || r350b < 0) {
+        return false;
+    }
+    /* 0x3500-0x3502 hold the exposure with 4 fractional bits. */
+    uint32_t exposure = ((uint32_t)(r3500 & 0x0f) << 12) |
+                        ((uint32_t)r3501 << 4) | ((uint32_t)(r3502 & 0xf0) >> 4);
+    *exposure_lines = exposure > UINT16_MAX ? UINT16_MAX : (uint16_t)exposure;
+    *gain_x16 = (uint16_t)(((r350a & 0x03) << 8) | r350b);
+    return true;
 }
 
 static void log_sensor_diag(sensor_t *sensor, const char *stage, unsigned frame_idx, int64_t capture_started_us)
@@ -134,10 +155,24 @@ esp_err_t camera_capture_qxga_owned(camera_owned_jpeg_t *result)
 
 esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int timeout_ms)
 {
+    return camera_capture_qxga_owned_tuned(result, NULL, timeout_ms);
+}
+
+esp_err_t camera_capture_qxga_owned_tuned(camera_owned_jpeg_t *result,
+                                          const camera_tuning_t *tuning_in,
+                                          int timeout_ms)
+{
     if (!result || timeout_ms <= 0) {
         return ESP_ERR_INVALID_ARG;
     }
     camera_capture_release(result);
+    static const camera_tuning_t baseline = CAMERA_TUNING_BASELINE;
+    const camera_tuning_t tuning = tuning_in ? *tuning_in : baseline;
+    ESP_LOGI(TAG,
+             "Camera profile %u: gain_ceiling=0x%03x (%.2fx) max_exposure=%u lines jpeg_quality=%u",
+             (unsigned)tuning.profile, (unsigned)tuning.gain_ceiling,
+             (double)tuning.gain_ceiling / 16.0,
+             (unsigned)tuning.max_exposure_lines, (unsigned)tuning.jpeg_quality);
 
     bool camera_initialized = false;
     camera_fb_t *frame = NULL;
@@ -172,7 +207,7 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
         .ledc_channel = LEDC_CHANNEL_0,
         .pixel_format = PIXFORMAT_JPEG,
         .frame_size = FRAMESIZE_QXGA,
-        .jpeg_quality = 12,
+        .jpeg_quality = tuning.jpeg_quality,
         .fb_count = 2,
         .fb_location = CAMERA_FB_IN_PSRAM,
         .grab_mode = CAMERA_GRAB_LATEST,
@@ -224,14 +259,14 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
 
     ov5640_aec_timing_t timing = {0};
     err = ov5640_configure_aec_timing(
-        sensor, CAMERA_XCLK_HZ, CAMERA_MAINS_HZ, CAMERA_MAX_EXPOSURE_LINES, &timing);
+        sensor, CAMERA_XCLK_HZ, CAMERA_MAINS_HZ, tuning.max_exposure_lines, &timing);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "OV5640 AEC timing setup failed: %s",
                  esp_err_to_name(err));
         goto cleanup;
     }
 
-    err = ov5640_set_auto_gain_ceiling(sensor, CAMERA_GAIN_CEILING);
+    err = ov5640_set_auto_gain_ceiling(sensor, tuning.gain_ceiling);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "OV5640 gain ceiling setup failed: %s",
                  esp_err_to_name(err));
@@ -258,7 +293,7 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
              (unsigned)timing.hts_lines,
              (unsigned)timing.vts_lines,
              (unsigned)timing.max_exposure_lines,
-             CAMERA_GAIN_CEILING);
+             (unsigned)tuning.gain_ceiling);
 
     stage_started_us = esp_timer_get_time();
     if (capture_deadline_expired(capture_deadline_us)) {
@@ -272,6 +307,16 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
         err = ESP_FAIL;
         goto cleanup;
     }
+
+    /*
+     * Read first, as close to the frame as the SCCB allows. These are the AEC's
+     * values as the frame is returned; with the scene steady they are the ones
+     * the frame was exposed with.
+     */
+    uint16_t photo_exposure_lines = 0;
+    uint16_t photo_gain_x16 = 0;
+    const bool photo_sensor_values_valid =
+        read_aec_state(sensor, &photo_exposure_lines, &photo_gain_x16);
 
     log_sensor_diag(sensor, "FINAL_CAPTURE",
                     CONFIG_SMART_DOORBELL_CAMERA_CONVERGENCE_FRAMES + 1,
@@ -289,6 +334,22 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
     result->size = frame->len;
     result->width = frame->width;
     result->height = frame->height;
+    result->settings.tuning = tuning;
+    result->settings.sensor_values_valid = photo_sensor_values_valid;
+    result->settings.exposure_lines = photo_exposure_lines;
+    result->settings.gain_x16 = photo_gain_x16;
+    if (photo_sensor_values_valid) {
+        ESP_LOGI(TAG,
+                 "Photo taken with profile %u: exposure=%u lines (%.1f ms) gain=%.2fx",
+                 (unsigned)tuning.profile, (unsigned)photo_exposure_lines,
+                 timing.hts_lines > 0 && timing.sysclk_hz > 0
+                     ? (double)photo_exposure_lines * timing.hts_lines * 1000.0 /
+                           timing.sysclk_hz
+                     : 0.0,
+                 (double)photo_gain_x16 / 16.0);
+    } else {
+        ESP_LOGW(TAG, "Could not read the photo's exposure and gain");
+    }
     ESP_LOGI(TAG, "Camera timing final-frame-and-copy=%0.1f ms total=%0.1f ms",
              (double)(esp_timer_get_time() - stage_started_us) / 1000.0,
              (double)(esp_timer_get_time() - capture_started_us) / 1000.0);

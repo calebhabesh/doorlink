@@ -1,5 +1,7 @@
 #include "services/connectivity_manager.hpp"
 
+#include "camera_tuning_logic.hpp"
+#include "config.h"
 #include "controller_logic.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -8,6 +10,7 @@
 namespace doorbell {
 namespace {
 constexpr const char *kTag = "ConnectivityManager";
+constexpr std::size_t kCameraSettingsMaxBytes = 256;
 }
 
 ConnectivityManager::~ConnectivityManager()
@@ -78,7 +81,34 @@ esp_err_t ConnectivityManager::upload(const CapturedImage *image,
         image && image->valid() ? image->size() : 0,
         audio && audio->valid() ? audio->data() : nullptr,
         audio && audio->valid() ? audio->size() : 0, event_type, event_id,
-        device_id, firmware_version, battery_millivolts_.load(), timeout_ms);
+        device_id, firmware_version, battery_millivolts_.load(),
+        image && image->valid() ? &image->settings() : nullptr, timeout_ms);
+}
+
+esp_err_t ConnectivityManager::fetch_camera_tuning(camera_tuning_t &tuning,
+                                                   const char *device_id,
+                                                   std::uint32_t running_version,
+                                                   int timeout_ms) const
+{
+    if (!connected_.load()) return ESP_ERR_INVALID_STATE;
+    char url[256];
+    if (!camera_tuning::settings_url(GATEWAY_API_URL, running_version, device_id,
+                                     url, sizeof(url))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char body[kCameraSettingsMaxBytes];
+    std::size_t length = 0;
+    const esp_err_t err = wifi_bringup_get_gateway_body(
+        url, body, sizeof(body), &length, timeout_ms);
+    if (err != ESP_OK) return err;
+    camera_tuning_t parsed{};
+    if (!camera_tuning::parse_settings(body, length, parsed)) {
+        ESP_LOGW(kTag, "Gateway camera settings were not valid: %.*s",
+                 static_cast<int>(length), body);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    tuning = parsed;
+    return ESP_OK;
 }
 
 esp_err_t ConnectivityManager::shutdown()

@@ -28,6 +28,13 @@ public:
                      const char *event_id, const char *device_id,
                      const char *firmware_version,
                      int timeout_ms = 0) const;
+    /**
+     * Asks the gateway which camera settings to use for the next visit's
+     * photos. Fails unless the reply is complete and every value is valid.
+     */
+    esp_err_t fetch_camera_tuning(camera_tuning_t &tuning, const char *device_id,
+                                  std::uint32_t running_version,
+                                  int timeout_ms = 3000) const;
     esp_err_t shutdown();
     esp_err_t close_session(const char *session_id, int timeout_ms = 5000) const;
     esp_err_t complete_press(const char *press_id, std::uint32_t duration_ms,

@@ -67,6 +67,8 @@ private:
                                 int timeout_ms = 30000);
     /** The status LED and button ring show the session; both go out at its end. */
     void session_lights_off();
+    /** Fetches and stores the gateway's camera settings for the next visit. */
+    void refresh_camera_tuning();
     [[noreturn]] void sleep();
 
 

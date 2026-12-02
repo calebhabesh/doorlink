@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "chime_player.h"
+#include "ota_logic.hpp"
 #include "ring_fade.h"
 #include "wake_stub.h"
 
@@ -1185,6 +1186,21 @@ void DoorbellController::session_lights_off()
     ring_fade_stop();
 }
 
+void DoorbellController::refresh_camera_tuning()
+{
+    const std::int64_t started_us = esp_timer_get_time();
+    camera_tuning_t offered{};
+    esp_err_t err = connectivity_.fetch_camera_tuning(
+        offered, DEVICE_ID,
+        ota::parse_version(esp_app_get_description()->version));
+    if (err == ESP_OK) err = camera_.store_tuning(offered);
+    if (err != ESP_OK) {
+        // The stored settings (or the baseline) stay in use.
+        ESP_LOGW(kTag, "Camera settings not updated: %s", esp_err_to_name(err));
+    }
+    log_elapsed("camera settings check finished", started_us);
+}
+
 [[noreturn]] void DoorbellController::sleep()
 {
     // Off before closing and any update check: the lights show the session,
@@ -1233,6 +1249,9 @@ void DoorbellController::session_lights_off()
             ESP_LOGW(kTag, "Session close was not acknowledged: %s",
                      esp_err_to_name(close_err));
         }
+        // The next press photographs before Wi-Fi is up, so its camera
+        // settings are fetched now and stored for it.
+        refresh_camera_tuning();
         // Check for firmware only after a visitor session, with Wi-Fi still
         // up. The install is bounded by its own deadline, and a button press
         // during it is not handled.
