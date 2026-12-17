@@ -8,7 +8,7 @@ explicit, isolated configuration.
 ## Runtime path
 
 `app_main.cpp` selects either a diagnostic image or `DoorbellController`.
-Production mode (Firmware v10) follows this bounded session sequence:
+Production mode (Firmware v11) follows this bounded session sequence:
 
 1. `BOOTING`: `wake_stub.c` captures the RTC slow-clock tick count in
    `RTC_DATA_ATTR` (`rtc_timer_ll_get_cycle_count(0)`) on EXT0 wake, which
@@ -124,7 +124,11 @@ builds the dashboard on every push to `main` and every pull request.
 - Cold boot, timer-recovery wake, and unknown wake causes enter sleep without
   taking a picture.
 - GPIO48 uses a non-blocking LEDC fade on timer/channel 1. Camera XCLK remains
-  on timer/channel 0.
+  on timer/channel 0. Each press starts the ring, and only the end of the
+  session, sleep, or an update restart stops it. Until version 11 the recording
+  tasks also stopped it, so after a first tap it went out when the chime ended;
+  version 8's shorter chime (1.79 s instead of 2.96 s) moved that to the end of
+  the 1.8 s fade-in, and the pulse disappeared.
 - Before deep sleep, GPIO42, GPIO44, and GPIO4-7 are individually held in their
   safe state. ESP32-S3's global digital deep-sleep hold is enabled for the two
   non-RTC load gates. Wake code programs the same safe state before releasing
@@ -315,7 +319,7 @@ permanently suppressed. Repress local acknowledgements remain opportunistic and
 are never queued behind microphone or homeowner audio. EXT0 is re-armed only
 after session close, cleanup, and the existing button-release guard.
 
-**Firmware v10 validation status:** Version 9 is version 8's firmware under a new
+**Firmware v11 validation status:** Version 9 is version 8's firmware under a new
 number. Version 8 was installed over the air on 2026-12-16 and rolled back to
 version 7 because the gateway rejected its self-test report, and a doorbell
 never reinstalls a version it rolled back. The software behavior is covered by
@@ -352,3 +356,7 @@ latency, how often the cached reconnect misses, `-9 dB` stability at lower
 battery voltage, and measured hallway chime loudness are still **pending
 measurement**. Version 7 recorded no timings, so there is no measured
 before-and-after comparison.
+
+Version 11 changes only when the button ring turns off. The host tests do not
+cover the ring, so its pulse on the door-mounted board is **pending
+confirmation**.

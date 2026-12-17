@@ -1,6 +1,6 @@
 # Smart Doorbell Production Interaction Contract
 
-This is the locked production behavior for Firmware v10 on the Rev C door-mounted
+This is the locked production behavior for Firmware v11 on the Rev C door-mounted
 device. It defines product behavior; hardware-dependent timing, door-mounted
 latency, and hallway chime loudness still require measurement and validation on
 the assembled door-mounted board after OTA installation.
@@ -32,6 +32,9 @@ each activity that moves the end sends `POST /api/events/sessions/{id}/deadline`
 with the new time left. The dashboard's reply-window badge counts down to that
 moment, and the gateway accepts homeowner replies until then. The status LED
 (D3) is lit from the wake until that moment, and the button ring stops with it.
+The ring fades up on the first press, then pulses for the whole session. It
+stays at full brightness while the button is held and returns to pulsing on
+release; neither a short tap nor the end of a recording turns it off.
 Closing the session, any firmware update check, and sleep follow with both
 lights off. Firmware explicitly closes the session before sleep when the
 gateway is reachable. If that close request is lost, the gateway treats the

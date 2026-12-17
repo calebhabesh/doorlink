@@ -232,11 +232,12 @@ void record_greeting_task(void *arg)
              "[MONOTONIC_TIMING] t=%.1f ms | STAGE_START: Visitor microphone recording",
              static_cast<double>(esp_timer_get_time() - context->session_start_us) /
                  1000.0);
-    (void)ring_animation_start(100, capture_duration_ms, 150);
+    // The button ring is not touched here. Each press starts it, it stays at
+    // full brightness while the button is held, and only the session's end
+    // turns it off. Stopping it here cut the pulse short after every tap.
     context->result = context->audio_service->record_button_hold(
         *context->greeting, capture_duration_ms, kVisitorHoldMinimumMs,
         context->recorded_duration_ms, context->absolute_deadline_us);
-    ring_fade_stop();
     context->capture_window_active->store(false);
     xSemaphoreGive(context->completion);
     vTaskDelete(nullptr);
@@ -428,11 +429,9 @@ void record_followup_turn_task(void *arg)
 
     // record_button_hold() performs a final level check so a release during
     // I2S handoff remains a normal tap without an empty WAV.
-    (void)ring_animation_start(100, turn->max_duration_ms, 150);
     turn->result = turn->audio_service->record_button_hold(
         turn->recording, turn->max_duration_ms, kVisitorHoldMinimumMs,
         turn->recorded_duration_ms, turn_deadline_us);
-    ring_fade_stop();
     turn->capture_window_active->store(false);
     complete_followup_turn(turn);
 }
