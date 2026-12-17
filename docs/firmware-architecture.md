@@ -310,10 +310,14 @@ never reinstalls a version it rolled back. The software behavior is covered by
 the firmware host tests (`./scripts/test-firmware-guards.sh`), gateway tests
 (`./mvnw -B test`, including `PhotoDenoiser` bit-identical parallelization and
 `/trigger` fast-path telemetry), and ESP-IDF v6.0.1 production build/release
-verification. Door-mounted Rev C hardware measurements—including real-world end-to-end latency (`bootToAppMs`,
-`batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`, `wifiConnectMs`,
-`pressToTriggerMs`), fast-init vs stock-delay fallback frequency, hallway chime
-loudness and `-9 dB` overlap stability on battery, negotiated `wifiAuthMode`,
-and OTA v7-to-v9 field installation/self-test confirmation—are **pending
-measurement** until Firmware v9 is installed and observed on the door-mounted
-hardware.
+verification. Version 9 installed over the air on the door-mounted board on
+2026-12-16 and passed its self-test (`cam_fast`, 1,187 ms).
+
+Its first press, on battery at 4.04 V, measured `bootToAppMs` 44,
+`batteryReadMs` 2, `cameraInitMs` 153, `cameraCaptureMs` 1,201,
+`wifiConnectMs` 190 (cached reconnect, `WPA2_PSK`), and `pressToTriggerMs`
+1,455, with `-9 dB` overlap and no brownout, low-battery, or camera-fallback
+flag. That is one press, not a distribution. Typical latency, how often the
+stock-delay camera fallback runs, `-9 dB` stability at lower battery voltage,
+and measured hallway chime loudness are still **pending measurement**. Version
+7 recorded no timings, so there is no measured before-and-after comparison.
