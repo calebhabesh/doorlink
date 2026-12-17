@@ -42,20 +42,20 @@ int main()
     check(format(detail, false).empty(), "not connected says nothing");
 
     detail.connected = true;
-    const uint8_t used[6] = {1, 2, 3, 4, 0x24, 0x51};
+    const uint8_t used[6] = {1, 2, 3, 4, 0xa1, 0xb2};
     std::memcpy(detail.ap_bssid, used, sizeof(used));
     detail.ap_rssi_dbm = -58;
-    check(format(detail) == "ap=2451,rssi=-58,fails=0", "quick reconnect worked");
+    check(format(detail) == "ap=a1b2,rssi=-58,fails=0", "quick reconnect worked");
 
     detail.failed_attempts = 1;
     detail.quick_failed = true;
-    const uint8_t tried[6] = {6, 5, 4, 3, 0x64, 0x07};
+    const uint8_t tried[6] = {6, 5, 4, 3, 0xc3, 0xd4};
     std::memcpy(detail.quick_bssid, tried, sizeof(tried));
     detail.quick_reason = 2;
     detail.quick_rssi_dbm = -71;
     detail.quick_failed_after_ms = 312;
     check(format(detail) ==
-              "ap=2451,rssi=-58,fails=1,tried=6407,reason=2,tried_rssi=-71,after=312",
+              "ap=a1b2,rssi=-58,fails=1,tried=c3d4,reason=2,tried_rssi=-71,after=312",
           "quick reconnect failed");
     check(gateway_accepts(format(detail)), "gateway accepts a failure");
 
@@ -66,7 +66,7 @@ int main()
     detail.quick_failed_after_ms = UINT32_MAX;
     const std::string longest = format(detail);
     check(longest ==
-              "ap=2451,rssi=-128,fails=255,tried=6407,reason=255,tried_rssi=-128,after=99999",
+              "ap=a1b2,rssi=-128,fails=255,tried=c3d4,reason=255,tried_rssi=-128,after=99999",
           "longest text fits");
     check(gateway_accepts(longest), "gateway accepts the longest text");
 

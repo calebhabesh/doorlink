@@ -12,7 +12,6 @@
 // #define WIFI_NETMASK     "255.255.255.0"
 // #define WIFI_GATEWAY     "192.168.1.1"
 // #define WIFI_DNS         "192.168.1.1"
-// #define WIFI_CHANNEL     6
 
 // ==========================================
 // MQTT Configuration

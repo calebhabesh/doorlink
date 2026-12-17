@@ -561,7 +561,7 @@ public class EventControllerTest {
     public void testTriggerPersistsAndLogsFirmware12WifiDetail(CapturedOutput output)
             throws Exception {
         // Exactly what main/wifi_connect_detail.h writes (see its host test).
-        String detail = "ap=2451,rssi=-58,fails=1,tried=6407,reason=2,tried_rssi=-71,after=312";
+        String detail = "ap=a1b2,rssi=-58,fails=1,tried=c3d4,reason=2,tried_rssi=-71,after=312";
         Event press = triggerWithWifiDetail(detail);
 
         assertEquals(detail, press.getWifiDetail());
@@ -571,7 +571,7 @@ public class EventControllerTest {
 
     @Test
     public void testInvalidWifiDetailIsDroppedWithoutLosingThePress() throws Exception {
-        Event press = triggerWithWifiDetail("ap=2451 <b>");
+        Event press = triggerWithWifiDetail("ap=a1b2 <b>");
 
         assertNull(press.getWifiDetail());
         assertEquals(2250, press.getWifiConnectMs());

@@ -42,8 +42,8 @@ Production mode (Firmware v12) follows this bounded session sequence:
    static IP (`esp_netif_dhcpc_stop()`, `esp_netif_set_ip_info()`,
    `esp_netif_set_dns_info()` before `esp_wifi_start()`), `WIFI_STORAGE_RAM`
    (preserving PHY calibration in NVS), and the `RTC_DATA_ATTR` AP
-   BSSID/channel cache (`s_ap_cache`) with automatic normal-scan fallback on
-   disconnect. Post the authenticated session/press trigger to
+   BSSID/channel cache (`s_ap_cache`). With nothing cached, or when the cached
+   access point fails, it scans every channel and joins the strongest match. Post the authenticated session/press trigger to
    `/api/events/trigger` with optional per-stage timing telemetry
    (`bootToAppMs`, `batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`,
    `wifiConnectMs`, `pressToTriggerMs`, `wifiAuthMode`, `overlapAttenDb`,
@@ -365,12 +365,21 @@ because the cached Wi-Fi reconnect missed again (`wifiConnectMs` 2,503). Across
 the seven timed presses on versions 9 to 11 it missed twice, adding about 2 s
 each time. Version 11 does not report the disconnect reason.
 
-Version 12 reports it, and changes nothing else. `wifi_connect_detail.h` writes
-one line per first press, stored in `events.wifi_detail` and logged by the
-gateway: the access point used (the last two bytes of its address), its signal,
-and the number of failed attempts, then for a failed cached reconnect the access
-point tried, the ESP-IDF `wifi_err_reason_t` code, its signal, and the time it
-took. For example
-`ap=2451,rssi=-58,fails=1,tried=6470,reason=2,tried_rssi=-71,after=312`. The
-home network is a mesh with two units that share one name on 2.4 GHz channel 11;
-whether that causes the misses is **pending measurement**.
+The access points' own logs narrowed it down. The network is a mesh whose two
+units share one name and channel. Quick reconnects to the unit that heard the
+doorbell at -71 to -74 dBm failed 2 of 4 times, and to the one at -61 to -65 dBm
+0 of 3. An update restart clears the cache, and the `WIFI_FAST_SCAN` used until
+version 11 joins the first unit that answers and ignores `sort_method`, so the
+weaker one could be remembered.
+
+Version 12 uses `WIFI_ALL_CHANNEL_SCAN` whenever nothing is cached or the cached
+reconnect fails, so it joins and remembers the strongest unit. The quick
+reconnect itself is unchanged. It also reports each connection:
+`wifi_connect_detail.h` writes one line per first press, stored in
+`events.wifi_detail` and logged by the gateway, with the access point used (the
+last two bytes of its address), its signal, and the number of failed attempts,
+then for a failed quick reconnect the access point tried, the ESP-IDF
+`wifi_err_reason_t` code, its signal, and the time it took. For example
+`ap=a1b2,rssi=-58,fails=1,tried=c3d4,reason=2,tried_rssi=-71,after=312`.
+Whether this ends the misses, and what a full scan costs after one, are
+**pending measurement**.

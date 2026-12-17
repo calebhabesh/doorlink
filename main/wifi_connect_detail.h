@@ -32,8 +32,8 @@ typedef struct {
 } wifi_connect_detail_t;
 
 /*
- * Writes e.g. "ap=6470,rssi=-58,fails=0", or after a failed quick reconnect
- * "ap=2451,rssi=-58,fails=1,tried=6470,reason=2,tried_rssi=-71,after=312".
+ * Writes e.g. "ap=c3d4,rssi=-58,fails=0", or after a failed quick reconnect
+ * "ap=a1b2,rssi=-58,fails=1,tried=c3d4,reason=2,tried_rssi=-71,after=312".
  * Access points are named by the last two bytes of their address. Returns
  * false and leaves an empty string if there is nothing to say or no room.
  */

@@ -204,9 +204,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             memset(state->sta_config.sta.bssid, 0,
                    sizeof(state->sta_config.sta.bssid));
             state->sta_config.sta.channel = 0;
+            state->sta_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
             s_ap_cache.valid = false;
             ESP_LOGW(TAG,
-                     "Cached BSSID/channel connection failed; falling back to normal scan");
+                     "Cached BSSID/channel connection failed; scanning for the strongest access point");
             if (state->retry_count < WIFI_MAX_RETRY) {
                 state->retry_count++;
                 esp_err_t cfg_err = esp_wifi_set_config(WIFI_IF_STA, &state->sta_config);
@@ -370,12 +371,12 @@ static esp_err_t start_wifi_sta(void)
         .sta = {
             .ssid = WIFI_SSID,
             .password = WIFI_PASSWORD,
-            .scan_method = WIFI_FAST_SCAN,
+            /* Several mesh units can share the network name. Only a scan of
+             * every channel sorts them by signal; a fast scan joins the first
+             * one that answers, which is then the one remembered. */
+            .scan_method = WIFI_ALL_CHANNEL_SCAN,
             .sort_method = WIFI_CONNECT_AP_BY_SIGNAL,
             .threshold.authmode = WIFI_AUTH_WPA2_PSK,
-#ifdef WIFI_CHANNEL
-            .channel = WIFI_CHANNEL,
-#endif
         },
     };
     if (s_ap_cache.magic == WIFI_AP_CACHE_MAGIC && s_ap_cache.valid &&
