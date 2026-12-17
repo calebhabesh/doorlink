@@ -8,7 +8,7 @@ explicit, isolated configuration.
 ## Runtime path
 
 `app_main.cpp` selects either a diagnostic image or `DoorbellController`.
-Production mode (Firmware v8) follows this bounded session sequence:
+Production mode (Firmware v9) follows this bounded session sequence:
 
 1. `BOOTING`: `wake_stub.c` captures the RTC slow-clock tick count in
    `RTC_DATA_ATTR` (`rtc_timer_ll_get_cycle_count(0)`) on EXT0 wake, which
@@ -303,7 +303,10 @@ permanently suppressed. Repress local acknowledgements remain opportunistic and
 are never queued behind microphone or homeowner audio. EXT0 is re-armed only
 after session close, cleanup, and the existing button-release guard.
 
-**Firmware v8 validation status:** Firmware v8 software behavior is covered by
+**Firmware v9 validation status:** Version 9 is version 8's firmware under a new
+number. Version 8 was installed over the air on 2026-12-16 and rolled back to
+version 7 because the gateway rejected its self-test report, and a doorbell
+never reinstalls a version it rolled back. The software behavior is covered by
 the firmware host tests (`./scripts/test-firmware-guards.sh`), gateway tests
 (`./mvnw -B test`, including `PhotoDenoiser` bit-identical parallelization and
 `/trigger` fast-path telemetry), and ESP-IDF v6.0.1 production build/release
@@ -311,6 +314,6 @@ verification. Door-mounted Rev C hardware measurements—including real-world en
 `batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`, `wifiConnectMs`,
 `pressToTriggerMs`), fast-init vs stock-delay fallback frequency, hallway chime
 loudness and `-9 dB` overlap stability on battery, negotiated `wifiAuthMode`,
-and OTA v7-to-v8 field installation/self-test confirmation—are **pending
-measurement** until Firmware v8 is deployed and observed on the door-mounted
+and OTA v7-to-v9 field installation/self-test confirmation—are **pending
+measurement** until Firmware v9 is installed and observed on the door-mounted
 hardware.
