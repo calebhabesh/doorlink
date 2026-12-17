@@ -381,5 +381,9 @@ last two bytes of its address), its signal, and the number of failed attempts,
 then for a failed quick reconnect the access point tried, the ESP-IDF
 `wifi_err_reason_t` code, its signal, and the time it took. For example
 `ap=a1b2,rssi=-58,fails=1,tried=c3d4,reason=2,tried_rssi=-71,after=312`.
-Whether this ends the misses, and what a full scan costs after one, are
-**pending measurement**.
+Version 12 installed over the air on 2026-12-16 and passed its self-test
+(2,192 ms, gains `0541/0400/0725`). The access points' logs show it joined the
+stronger unit after the update restart, and its first press reconnected to that
+unit in 101 ms (-62 dBm, no failed attempts) and triggered in 2,365 ms. One
+press does not show that the misses are gone, and what a full scan costs after
+one is still **pending measurement**.
