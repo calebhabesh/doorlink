@@ -556,4 +556,49 @@ public class EventControllerTest {
         assertEquals(12, existing.getOverlapAttenDb());
         assertEquals(8, existing.getTelemetryFlags());
     }
+
+    @Test
+    public void testTriggerPersistsAndLogsFirmware12WifiDetail(CapturedOutput output)
+            throws Exception {
+        // Exactly what main/wifi_connect_detail.h writes (see its host test).
+        String detail = "ap=2451,rssi=-58,fails=1,tried=6407,reason=2,tried_rssi=-71,after=312";
+        Event press = triggerWithWifiDetail(detail);
+
+        assertEquals(detail, press.getWifiDetail());
+        assertTrue(output.getOut().contains(" flags=0x44 wifiDetail=" + detail),
+                output.getOut());
+    }
+
+    @Test
+    public void testInvalidWifiDetailIsDroppedWithoutLosingThePress() throws Exception {
+        Event press = triggerWithWifiDetail("ap=2451 <b>");
+
+        assertNull(press.getWifiDetail());
+        assertEquals(2250, press.getWifiConnectMs());
+        assertEquals(68, press.getTelemetryFlags());
+    }
+
+    private Event triggerWithWifiDetail(String detail) throws Exception {
+        String eventId = "0123456789abcdef0123456789abcdef";
+        when(eventAlertService.trigger(eventId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        eventId, true, LocalDateTime.now()));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS",
+                         "deviceId":"front-door","firmwareVersion":"12",
+                         "wifiConnectMs":2250,"telemetryFlags":68,
+                         "wifiDetail":"%s"}
+                        """.formatted(eventId, detail))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Event> saved = ArgumentCaptor.forClass(Event.class);
+        verify(eventRepository).save(saved.capture());
+        return saved.getValue();
+    }
 }

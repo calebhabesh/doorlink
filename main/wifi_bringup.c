@@ -159,6 +159,29 @@ static void fault_blink_loop(void)
     }
 }
 
+/* Must run before the fallback clears the remembered access point. */
+static void record_failed_attempt(const wifi_bringup_state_t *state,
+                                  const wifi_event_sta_disconnected_t *event)
+{
+    wifi_connect_detail_t *detail = &s_last_connect_telemetry.detail;
+    if (detail->connected) {
+        return; /* A later drop says nothing about how the connection was made. */
+    }
+    if (detail->failed_attempts < UINT8_MAX) {
+        detail->failed_attempts++;
+    }
+    if (!state->using_cached_bssid || !event) {
+        return;
+    }
+    detail->quick_failed = true;
+    memcpy(detail->quick_bssid, state->sta_config.sta.bssid,
+           sizeof(detail->quick_bssid));
+    detail->quick_reason = event->reason;
+    detail->quick_rssi_dbm = event->rssi;
+    detail->quick_failed_after_ms = (uint32_t)(
+        (esp_timer_get_time() - state->connect_started_us) / 1000LL);
+}
+
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     wifi_bringup_state_t *state = (wifi_bringup_state_t *)arg;
@@ -172,6 +195,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         if (state->stopping) {
             return;
         }
+        record_failed_attempt(state,
+                              (const wifi_event_sta_disconnected_t *)event_data);
         if (state->using_cached_bssid) {
             state->using_cached_bssid = false;
             state->cache_fallback = true;
@@ -227,6 +252,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             snprintf(s_last_connect_telemetry.auth_mode,
                      sizeof(s_last_connect_telemetry.auth_mode), "%s",
                      wifi_auth_mode_to_string(ap_info.authmode));
+            wifi_connect_detail_t *detail = &s_last_connect_telemetry.detail;
+            memcpy(detail->ap_bssid, ap_info.bssid, sizeof(detail->ap_bssid));
+            detail->ap_rssi_dbm = ap_info.rssi;
+            detail->connected = true;
         }
 
         ESP_LOGI(TAG, "Wi-Fi connected: ip=" IPSTR " gateway=" IPSTR " netmask=" IPSTR,
@@ -620,6 +649,13 @@ esp_err_t wifi_bringup_trigger_event_with_telemetry_timeout(
             ok = json_append_fmt(body, sizeof(body), &body_len,
                                  ",\"telemetryFlags\":%" PRIu32,
                                  telemetry->telemetry_flags);
+        }
+        if (ok && telemetry->wifi_detail[0] != '\0') {
+            /* Diagnostic only and last: without room for it and the closing
+             * brace it is left out, so it can never cost the visitor's alert. */
+            (void)json_append_fmt(body, sizeof(body) - 1U, &body_len,
+                                  ",\"wifiDetail\":\"%s\"",
+                                  telemetry->wifi_detail);
         }
     }
     if (ok) {

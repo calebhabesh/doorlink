@@ -79,6 +79,8 @@ public class EventController {
             Pattern.compile("^(.+)-(\\d+)$");
     private static final Pattern RECORDING_ID_PATTERN =
             Pattern.compile("[A-Za-z0-9_-]{8,96}");
+    private static final Pattern WIFI_DETAIL_PATTERN =
+            Pattern.compile("[a-z0-9_=,-]{1,96}");
     private static final Pattern WIFI_AUTH_MODE_PATTERN =
             Pattern.compile("[A-Za-z0-9_]{1,24}");
     private static final Set<String> TRIGGER_EVENT_TYPES =
@@ -286,11 +288,12 @@ public class EventController {
         Integer overlapAttenDb = inRange(request.overlapAttenDb(), 0, 24);
         Integer telemetryFlags = request.telemetryFlags() != null && request.telemetryFlags() >= 0
                 ? request.telemetryFlags() : null;
+        String wifiDetail = sanitizeWifiDetail(request.wifiDetail());
         boolean hasTelemetry = bootToAppMs != null || batteryReadMs != null
                 || cameraInitMs != null || cameraCaptureMs != null
                 || wifiConnectMs != null || pressToTriggerMs != null
                 || wifiAuthMode != null || overlapAttenDb != null
-                || telemetryFlags != null;
+                || telemetryFlags != null || wifiDetail != null;
 
         LocalDateTime now = LocalDateTime.now();
         VisitorSession session = getOrCreateSession(sessionId, now);
@@ -305,14 +308,14 @@ public class EventController {
             if (hasTelemetry) {
                 press.recordTriggerTelemetry(bootToAppMs, batteryReadMs, cameraInitMs,
                         cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
-                        wifiAuthMode, overlapAttenDb, telemetryFlags);
+                        wifiAuthMode, overlapAttenDb, telemetryFlags, wifiDetail);
             }
             eventRepository.save(press);
         } else if (hasTelemetry && !existingPress.get().hasTriggerTelemetry()) {
             Event existing = existingPress.get();
             existing.recordTriggerTelemetry(bootToAppMs, batteryReadMs, cameraInitMs,
                     cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
-                    wifiAuthMode, overlapAttenDb, telemetryFlags);
+                    wifiAuthMode, overlapAttenDb, telemetryFlags, wifiDetail);
             eventRepository.save(existing);
         }
         session.touch(now);
@@ -329,11 +332,12 @@ public class EventController {
                 sanitizeBatteryMillivolts(request.batteryMillivolts()));
         if (hasTelemetry) {
             logger.info(
-                    "Trigger telemetry pressId={} boot={}ms bat={}ms camInit={}ms camTotal={}ms wifi={}ms pressToTrigger={}ms auth={} overlap={}dB flags=0x{}",
+                    "Trigger telemetry pressId={} boot={}ms bat={}ms camInit={}ms camTotal={}ms wifi={}ms pressToTrigger={}ms auth={} overlap={}dB flags=0x{} wifiDetail={}",
                     eventId, bootToAppMs, batteryReadMs, cameraInitMs,
                     cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
                     wifiAuthMode, overlapAttenDb,
-                    telemetryFlags != null ? Integer.toHexString(telemetryFlags) : null);
+                    telemetryFlags != null ? Integer.toHexString(telemetryFlags) : null,
+                    wifiDetail);
         }
         broadcastSession(newPress && pressNumber == 1 ? "session-started" : "press-started",
                 session);
@@ -428,6 +432,12 @@ public class EventController {
                 batteryMillivolts <= 5000 ? batteryMillivolts : null;
     }
 
+    private static String sanitizeWifiDetail(String wifiDetail) {
+        String normalized = normalize(wifiDetail);
+        return normalized != null && WIFI_DETAIL_PATTERN.matcher(normalized).matches()
+                ? normalized : null;
+    }
+
     private static String sanitizeWifiAuthMode(String wifiAuthMode) {
         String normalized = normalize(wifiAuthMode);
         if (normalized == null || !WIFI_AUTH_MODE_PATTERN.matcher(normalized).matches()) {
@@ -445,7 +455,7 @@ public class EventController {
                                  Integer cameraInitMs, Integer cameraCaptureMs,
                                  Integer wifiConnectMs, Integer pressToTriggerMs,
                                  String wifiAuthMode, Integer overlapAttenDb,
-                                 Integer telemetryFlags) {
+                                 Integer telemetryFlags, String wifiDetail) {
         public TriggerRequest(String eventId, String sessionId, String pressId,
                               Integer pressNumber, String eventType,
                               String deviceId, String firmwareVersion,
@@ -454,7 +464,7 @@ public class EventController {
             this(eventId, sessionId, pressId, pressNumber, eventType,
                     deviceId, firmwareVersion, wifiRssiDbm, batteryMillivolts,
                     dispatchAlerts, sessionEndsInMs,
-                    null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null);
         }
     }
 

@@ -84,6 +84,14 @@ public class Event {
 
     private Integer telemetryFlags;
 
+    /*
+     * How the Wi-Fi connection went (firmware 12 and later): the access point
+     * used and, if the quick reconnect failed, which one refused it and why.
+     */
+    @Column(length = 96)
+    @JsonIgnore
+    private String wifiDetail;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "visitor_session_id")
     @JsonIgnore
@@ -149,6 +157,8 @@ public class Event {
     public String getWifiAuthMode() { return wifiAuthMode; }
     public Integer getOverlapAttenDb() { return overlapAttenDb; }
     public Integer getTelemetryFlags() { return telemetryFlags; }
+    @JsonIgnore
+    public String getWifiDetail() { return wifiDetail; }
     public List<IntercomMessage> getIntercomMessages() { return intercomMessages; }
     public VisitorSession getSession() { return session; }
     public Integer getPressNumber() { return pressNumber; }
@@ -175,14 +185,15 @@ public class Event {
         return bootToAppMs != null || batteryReadMs != null || cameraInitMs != null
                 || cameraCaptureMs != null || wifiConnectMs != null
                 || pressToTriggerMs != null || wifiAuthMode != null
-                || overlapAttenDb != null || telemetryFlags != null;
+                || overlapAttenDb != null || telemetryFlags != null
+                || wifiDetail != null;
     }
 
     public void recordTriggerTelemetry(Integer bootToAppMs, Integer batteryReadMs,
                                        Integer cameraInitMs, Integer cameraCaptureMs,
                                        Integer wifiConnectMs, Integer pressToTriggerMs,
                                        String wifiAuthMode, Integer overlapAttenDb,
-                                       Integer telemetryFlags) {
+                                       Integer telemetryFlags, String wifiDetail) {
         this.bootToAppMs = bootToAppMs;
         this.batteryReadMs = batteryReadMs;
         this.cameraInitMs = cameraInitMs;
@@ -192,6 +203,7 @@ public class Event {
         this.wifiAuthMode = wifiAuthMode;
         this.overlapAttenDb = overlapAttenDb;
         this.telemetryFlags = telemetryFlags;
+        this.wifiDetail = wifiDetail;
     }
     public void addVisitorRecording(VisitorRecording recording) {
         if (recording != null && visitorRecordings.stream().noneMatch(existing ->

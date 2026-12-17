@@ -36,3 +36,6 @@ run_test chime_policy_test \
 
 run_test camera_white_balance_test \
   "$repo_dir/tests/firmware/camera_white_balance_test.cpp"
+
+run_test wifi_connect_detail_test \
+  "$repo_dir/tests/firmware/wifi_connect_detail_test.cpp"

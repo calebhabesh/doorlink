@@ -186,7 +186,7 @@ public class EventRepositoryTest {
         Event press = new Event("telemetry-press-1", LocalDateTime.now(),
                 "DOORBELL_PRESS", Event.PENDING_IMAGE_KEY, null);
         press.recordTriggerTelemetry(180, 2, 105, 415, 475, 1020,
-                "WPA2_WPA3_PSK", 9, 34);
+                "WPA2_WPA3_PSK", 9, 34, "ap=2451,rssi=-58,fails=0");
         Event saved = eventRepository.saveAndFlush(press);
         entityManager.clear();
 
@@ -200,5 +200,6 @@ public class EventRepositoryTest {
         assertEquals("WPA2_WPA3_PSK", reloaded.getWifiAuthMode());
         assertEquals(9, reloaded.getOverlapAttenDb());
         assertEquals(34, reloaded.getTelemetryFlags());
+        assertEquals("ap=2451,rssi=-58,fails=0", reloaded.getWifiDetail());
     }
 }

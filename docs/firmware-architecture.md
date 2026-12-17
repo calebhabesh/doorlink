@@ -8,7 +8,7 @@ explicit, isolated configuration.
 ## Runtime path
 
 `app_main.cpp` selects either a diagnostic image or `DoorbellController`.
-Production mode (Firmware v11) follows this bounded session sequence:
+Production mode (Firmware v12) follows this bounded session sequence:
 
 1. `BOOTING`: `wake_stub.c` captures the RTC slow-clock tick count in
    `RTC_DATA_ATTR` (`rtc_timer_ll_get_cycle_count(0)`) on EXT0 wake, which
@@ -46,8 +46,8 @@ Production mode (Firmware v11) follows this bounded session sequence:
    disconnect. Post the authenticated session/press trigger to
    `/api/events/trigger` with optional per-stage timing telemetry
    (`bootToAppMs`, `batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`,
-   `wifiConnectMs`, `pressToTriggerMs`, `wifiAuthMode`, `overlapAttenDb`, and
-   `telemetryFlags`).
+   `wifiConnectMs`, `pressToTriggerMs`, `wifiAuthMode`, `overlapAttenDb`,
+   `telemetryFlags`, and `wifiDetail`).
 5. `UPLOADING`: independently POST available JPEG and visitor WAV media under
    stable per-press identifiers. All retries share one stage wall deadline.
 6. `VISITOR_RECORDING`: if GPIO2 remains held after the first chime, or on any
@@ -319,7 +319,7 @@ permanently suppressed. Repress local acknowledgements remain opportunistic and
 are never queued behind microphone or homeowner audio. EXT0 is re-armed only
 after session close, cleanup, and the existing button-release guard.
 
-**Firmware v11 validation status:** Version 9 is version 8's firmware under a new
+**Firmware v12 validation status:** Version 9 is version 8's firmware under a new
 number. Version 8 was installed over the air on 2026-12-16 and rolled back to
 version 7 because the gateway rejected its self-test report, and a doorbell
 never reinstalls a version it rolled back. The software behavior is covered by
@@ -363,5 +363,14 @@ air the same evening and passed its self-test (2,192 ms, gains
 by eye on the door-mounted board. Its first press took 4,763 ms to trigger
 because the cached Wi-Fi reconnect missed again (`wifiConnectMs` 2,503). Across
 the seven timed presses on versions 9 to 11 it missed twice, adding about 2 s
-each time. The cause is unknown: the firmware does not report the disconnect
-reason.
+each time. Version 11 does not report the disconnect reason.
+
+Version 12 reports it, and changes nothing else. `wifi_connect_detail.h` writes
+one line per first press, stored in `events.wifi_detail` and logged by the
+gateway: the access point used (the last two bytes of its address), its signal,
+and the number of failed attempts, then for a failed cached reconnect the access
+point tried, the ESP-IDF `wifi_err_reason_t` code, its signal, and the time it
+took. For example
+`ap=2451,rssi=-58,fails=1,tried=6470,reason=2,tried_rssi=-71,after=312`. The
+home network is a mesh with two units that share one name on 2.4 GHz channel 11;
+whether that causes the misses is **pending measurement**.

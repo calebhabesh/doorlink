@@ -6,6 +6,7 @@
 
 #include "camera_tuning.h"
 #include "esp_err.h"
+#include "wifi_connect_detail.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,7 @@ typedef struct {
     bool cache_hit;
     bool cache_fallback;
     char auth_mode[25];
+    wifi_connect_detail_t detail;
 } wifi_connect_telemetry_t;
 
 typedef struct {
@@ -36,6 +38,7 @@ typedef struct {
     bool has_telemetry_flags;
     uint32_t telemetry_flags;
     char wifi_auth_mode[25];
+    char wifi_detail[WIFI_CONNECT_DETAIL_SIZE];
 } doorbell_telemetry_t;
 
 esp_err_t wifi_bringup_connect_bounded(void);

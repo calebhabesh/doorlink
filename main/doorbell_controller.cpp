@@ -583,6 +583,9 @@ esp_err_t DoorbellController::handle_early_notify(
             std::snprintf(effective_telemetry.wifi_auth_mode,
                           sizeof(effective_telemetry.wifi_auth_mode), "%s",
                           conn_telem.auth_mode);
+            (void)wifi_connect_detail_format(
+                &conn_telem.detail, effective_telemetry.wifi_detail,
+                sizeof(effective_telemetry.wifi_detail));
             const std::uint32_t app_elapsed_ms = static_cast<std::uint32_t>(
                 (esp_timer_get_time() - controller_started_us_) / 1000LL);
             effective_telemetry.has_press_to_trigger_ms = true;

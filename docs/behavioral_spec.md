@@ -1,6 +1,6 @@
 # Smart Doorbell Production Interaction Contract
 
-This is the locked production behavior for Firmware v11 on the Rev C door-mounted
+This is the locked production behavior for Firmware v12 on the Rev C door-mounted
 device. It defines product behavior; hardware-dependent timing, door-mounted
 latency, and hallway chime loudness still require measurement and validation on
 the assembled door-mounted board after OTA installation.
