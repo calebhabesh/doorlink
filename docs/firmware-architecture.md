@@ -289,7 +289,7 @@ flashed or battery-cycle tested; see `firmware-release-checklist.md`.
 The production controller takes a calibrated 8-sample +BATT reading (`200 us`
 spacing in Firmware v8; previously 16 samples × 2 ms) from GPIO1 before starting
 the speaker, camera, or radio. The gateway keeps one reading per wake in
-`battery_readings`, outside the event retention policy, and System Health charts
+`battery_readings`, which the storage limit never deletes, and System Health charts
 it with a coarse, explicitly estimated one-cell Li-ion percentage. A charge is
 inferred when a reading rises at least 150 mV above the previous one; drain rate
 and time left are least-squares estimates over the current charge's

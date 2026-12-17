@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
  * per wake before Wi-Fi, camera, or speaker load, so a reading is stored once
  * per wake (keyed by visitor session) rather than once per request.
  *
- * Readings are kept outside the event retention policy so whole charge cycles
+ * Readings do not count toward the storage limit, so whole charge cycles
  * remain measurable after their events and media have been deleted.
  */
 @Entity

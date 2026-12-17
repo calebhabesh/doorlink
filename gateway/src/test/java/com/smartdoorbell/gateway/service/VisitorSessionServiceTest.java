@@ -68,6 +68,27 @@ class VisitorSessionServiceTest {
     }
 
     @Test
+    void recentListsOnlyTheNewestVisitsAskedFor() {
+        LocalDateTime now = LocalDateTime.now();
+        for (int i = 0; i < 3; i++) {
+            VisitorSession session = sessionRepository.save(new VisitorSession(
+                    String.valueOf(i).repeat(32), now.minusDays(i)));
+            Event press = new Event(session.getSessionId() + "-1", now.minusDays(i),
+                    "DOORBELL_PRESS", session.getSessionId() + "-1-image.jpg", null);
+            press.assignToSession(session, 1);
+            eventRepository.save(press);
+        }
+        // A press from before visits existed, newer than two of them.
+        eventRepository.save(new Event(now.minusHours(12), "DOORBELL_PRESS", "legacy.jpg"));
+
+        var recent = visitorSessionService.recent(2);
+
+        assertEquals(2, recent.size());
+        assertEquals("0".repeat(32), recent.get(0).sessionId());
+        assertEquals("legacy.jpg", recent.get(1).latestImageKey());
+    }
+
+    @Test
     void aPhotoStillPendingWhenTheVisitEndsIsReportedAsMissing() {
         LocalDateTime now = LocalDateTime.now();
         VisitorSession open = sessionRepository.save(

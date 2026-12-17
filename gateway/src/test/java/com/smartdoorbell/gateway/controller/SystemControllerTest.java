@@ -8,7 +8,9 @@ import com.smartdoorbell.gateway.repository.EventRepository;
 import com.smartdoorbell.gateway.repository.IntercomMessageRepository;
 import com.smartdoorbell.gateway.repository.SystemSettingsRepository;
 import com.smartdoorbell.gateway.repository.VisitorSessionRepository;
+import com.smartdoorbell.gateway.entity.SystemSettings;
 import com.smartdoorbell.gateway.service.MinioService;
+import com.smartdoorbell.gateway.service.StorageLimitService;
 import com.smartdoorbell.gateway.service.SystemHealthService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
 import com.smartdoorbell.gateway.entity.HouseholdMember;
@@ -32,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -57,6 +60,7 @@ class SystemControllerTest {
     @MockBean private MinioService minioService;
     @MockBean private EventController eventController;
     @MockBean private HouseholdAuthService householdAuthService;
+    @MockBean private StorageLimitService storageLimitService;
 
     @BeforeEach
     void configureActiveEvent() {
@@ -167,6 +171,48 @@ class SystemControllerTest {
                         .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
                                 "test-device-session")))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void settingsAcceptOnlyTheOfferedStorageLimits() throws Exception {
+        SystemSettings settings = new SystemSettings(5, "1080p", true);
+        when(settingsRepository.findById(1L)).thenReturn(Optional.of(settings));
+        when(settingsRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(post("/api/system/settings")
+                        .contentType("application/json")
+                        .content("{\"storageLimitGb\":3}")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isBadRequest());
+
+        // Settings left out of the update keep their values.
+        mockMvc.perform(post("/api/system/settings")
+                        .contentType("application/json")
+                        .content("{\"storageLimitGb\":20}")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.storageLimitGb").value(20))
+                .andExpect(jsonPath("$.cameraQuality").value("1080p"))
+                .andExpect(jsonPath("$.notificationsEnabled").value(true));
+    }
+
+    @Test
+    void storageUsageReportsTheBytesVisitsUse() throws Exception {
+        when(storageLimitService.usedBytes()).thenReturn(1_734_221L);
+
+        mockMvc.perform(get("/api/system/storage")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.usedBytes").value(1_734_221L));
+
+        when(storageLimitService.usedBytes()).thenThrow(new IllegalStateException("down"));
+        mockMvc.perform(get("/api/system/storage")
+                        .cookie(new Cookie(HouseholdAuthService.COOKIE_NAME,
+                                "test-device-session")))
+                .andExpect(status().isServiceUnavailable());
     }
 
     private static byte[] oneSecondSilentWav() {

@@ -1,12 +1,16 @@
 package com.smartdoorbell.gateway.service;
 
 import com.amazonaws.services.s3.AmazonS3;
+import com.amazonaws.services.s3.model.ListObjectsV2Request;
+import com.amazonaws.services.s3.model.ListObjectsV2Result;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -93,13 +97,30 @@ public class MinioService {
         }
     }
 
-    public void deleteFile(String key) {
-        if (key == null || key.isEmpty()) return;
+    /** False when storage refused; deleting a file that is already gone succeeds. */
+    public boolean deleteFile(String key) {
+        if (key == null || key.isEmpty()) return true;
         try {
             amazonS3.deleteObject(bucketName, key);
+            return true;
         } catch (Exception e) {
             System.err.println("Failed to delete file from MinIO: " + e.getMessage());
+            return false;
         }
+    }
+
+    /** The size in bytes of every stored file, by key. Throws when storage cannot be read. */
+    public Map<String, Long> fileSizes() {
+        Map<String, Long> sizes = new HashMap<>();
+        if (!amazonS3.doesBucketExistV2(bucketName)) return sizes;
+        ListObjectsV2Request request = new ListObjectsV2Request().withBucketName(bucketName);
+        ListObjectsV2Result page;
+        do {
+            page = amazonS3.listObjectsV2(request);
+            page.getObjectSummaries().forEach(file -> sizes.put(file.getKey(), file.getSize()));
+            request.setContinuationToken(page.getNextContinuationToken());
+        } while (page.isTruncated());
+        return sizes;
     }
 
     public boolean isAvailable() {

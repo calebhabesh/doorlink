@@ -8,6 +8,7 @@ import com.smartdoorbell.gateway.repository.EventRepository;
 import com.smartdoorbell.gateway.repository.IntercomMessageRepository;
 import com.smartdoorbell.gateway.repository.VisitorSessionRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,9 +45,10 @@ public class VisitorSessionService {
 
     @Transactional(readOnly = true)
     public List<SessionView> recent(int limit) {
+        int size = Math.max(1, Math.min(limit, 1000));
         List<SessionView> result = new ArrayList<>();
-        for (VisitorSession session : sessionRepository.findAll(
-                Sort.by(Sort.Direction.DESC, "startedAt"))) {
+        for (VisitorSession session : sessionRepository.findAll(PageRequest.of(
+                0, size, Sort.by(Sort.Direction.DESC, "startedAt")))) {
             result.add(view(session));
         }
         Map<String, List<Event>> legacyGroups = new LinkedHashMap<>();
@@ -58,7 +60,7 @@ public class VisitorSessionService {
             result.add(legacyView(entry.getKey(), entry.getValue()));
         }
         result.sort(Comparator.comparing(SessionView::startedAt).reversed());
-        return result.stream().limit(Math.max(1, Math.min(limit, 1000))).toList();
+        return result.stream().limit(size).toList();
     }
 
     @Transactional(readOnly = true)

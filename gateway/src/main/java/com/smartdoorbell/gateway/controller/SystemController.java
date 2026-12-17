@@ -11,6 +11,7 @@ import com.smartdoorbell.gateway.repository.IntercomMessageRepository;
 import com.smartdoorbell.gateway.repository.SystemSettingsRepository;
 import com.smartdoorbell.gateway.repository.VisitorSessionRepository;
 import com.smartdoorbell.gateway.service.MinioService;
+import com.smartdoorbell.gateway.service.StorageLimitService;
 import com.smartdoorbell.gateway.service.SystemHealthService;
 import com.smartdoorbell.gateway.security.IntercomCommandSigner;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +39,7 @@ public class SystemController {
     private final MinioService minioService;
     private final ObjectMapper objectMapper;
     private final EventController eventController;
+    private final StorageLimitService storageLimitService;
 
     @Value("${intercom.device-base-url:http://127.0.0.1:8080}")
     private String deviceBaseUrl;
@@ -60,7 +62,8 @@ public class SystemController {
                             IntercomMessageRepository intercomMessageRepository,
                             MinioService minioService,
                             ObjectMapper objectMapper,
-                            EventController eventController) {
+                            EventController eventController,
+                            StorageLimitService storageLimitService) {
         this.settingsRepository = settingsRepository;
         this.mqttGateway = mqttGateway;
         this.mqttConfig = mqttConfig;
@@ -71,6 +74,7 @@ public class SystemController {
         this.minioService = minioService;
         this.objectMapper = objectMapper;
         this.eventController = eventController;
+        this.storageLimitService = storageLimitService;
     }
 
     @PostMapping(path = "/ptt/start", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -251,15 +255,40 @@ public class SystemController {
     }
 
     @PostMapping("/settings")
-    public ResponseEntity<SystemSettings> updateSettings(@RequestBody SystemSettings newSettings) {
+    public ResponseEntity<?> updateSettings(@RequestBody SettingsUpdate update) {
         SystemSettings settings = settingsRepository.findById(1L)
                 .orElse(new SystemSettings());
-        
-        settings.setRetentionDays(newSettings.getRetentionDays());
-        settings.setCameraQuality(newSettings.getCameraQuality());
-        settings.setNotificationsEnabled(newSettings.getNotificationsEnabled());
-        
+
+        if (update.storageLimitGb() != null) {
+            try {
+                settings.setStorageLimitGb(update.storageLimitGb());
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(e.getMessage());
+            }
+        }
+        if (update.cameraQuality() != null) {
+            settings.setCameraQuality(update.cameraQuality());
+        }
+        if (update.notificationsEnabled() != null) {
+            settings.setNotificationsEnabled(update.notificationsEnabled());
+        }
+
         SystemSettings saved = settingsRepository.save(settings);
         return ResponseEntity.ok(saved);
     }
+
+    /** Settings left out of an update keep their current values. */
+    public record SettingsUpdate(Integer storageLimitGb, String cameraQuality,
+                                 Boolean notificationsEnabled) {}
+
+    @GetMapping("/storage")
+    public ResponseEntity<?> getStorageUsage() {
+        try {
+            return ResponseEntity.ok(new StorageUsage(storageLimitService.usedBytes()));
+        } catch (Exception e) {
+            return ResponseEntity.status(503).body("Storage usage is unavailable");
+        }
+    }
+
+    public record StorageUsage(long usedBytes) {}
 }

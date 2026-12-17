@@ -16,7 +16,7 @@ import java.util.List;
  * Field metrics for the System Health page: battery history from
  * {@link BatteryHistoryService} and photo delivery from trigger receipts.
  *
- * Trigger receipts are not removed by the event retention policy, so photo
+ * Trigger receipts are kept when the storage limit deletes a visit, so photo
  * delivery can be measured over longer windows than stored events allow. A
  * press only counts once it reached the gateway; a wake that never connected
  * is invisible here.

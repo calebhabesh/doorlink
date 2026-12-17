@@ -45,7 +45,7 @@ export const NAV_ROUTES: NavRoute[] = [
     shortLabel: 'Settings',
     href: '/settings',
     icon: SlidersVertical,
-    description: 'How long photos and recordings are kept.',
+    description: 'How much space photos and recordings may use.',
   },
 ];
 
