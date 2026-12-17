@@ -30,7 +30,8 @@ private:
     esp_err_t handle_early_notify(const char *event_id, const char *event_type,
                                   const char *firmware_version,
                                   bool dispatch_alerts = true,
-                                  int remaining_ms = 30000);
+                                  int remaining_ms = 30000,
+                                  const doorbell_telemetry_t *telemetry = nullptr);
     esp_err_t handle_rf_quiesce();
     esp_err_t handle_camera_capture(CapturedImage &image, int remaining_ms = 4000);
     esp_err_t handle_upload(const CapturedImage *image,
@@ -57,7 +58,8 @@ private:
                                  const char *device_id,
                                  const char *firmware_version,
                                  bool dispatch_alerts,
-                                 int timeout_ms = 5000);
+                                 int timeout_ms = 5000,
+                                 const doorbell_telemetry_t *telemetry = nullptr);
     esp_err_t upload_with_retry(const CapturedImage *image,
                                 const RecordedAudio *audio,
                                 const char *event_type,
@@ -89,6 +91,8 @@ private:
     std::uint32_t uploads_succeeded_{0};
     bool wifi_rf_active_{false};
     bool cam_pwr_active_{false};
+    std::int64_t controller_started_us_{0};
+    doorbell_telemetry_t press1_telemetry_{};
 
     CameraService camera_;
     AudioService audio_;

@@ -1,10 +1,13 @@
 #include <inttypes.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_event.h"
@@ -54,20 +57,71 @@ static const char diagnostic_image[] =
     "</svg>";
 #endif
 
+#define WIFI_AP_CACHE_MAGIC UINT32_C(0x57464150) /* "WFAP" */
+
+typedef struct {
+    uint32_t magic;
+    uint8_t bssid[6];
+    uint8_t channel;
+    bool valid;
+} wifi_ap_rtc_cache_t;
+
 typedef struct {
     EventGroupHandle_t event_group;
     esp_netif_t *netif;
     esp_event_handler_instance_t wifi_handler;
     esp_event_handler_instance_t ip_handler;
+    wifi_config_t sta_config;
     int retry_count;
+    int64_t connect_started_us;
     bool netif_initialized;
     bool event_loop_created;
     bool wifi_initialized;
     bool wifi_started;
     bool stopping;
+    bool using_cached_bssid;
+    bool cache_fallback;
 } wifi_bringup_state_t;
 
+RTC_DATA_ATTR static wifi_ap_rtc_cache_t s_ap_cache;
 static wifi_bringup_state_t s_wifi_state;
+static wifi_connect_telemetry_t s_last_connect_telemetry;
+
+static const char *wifi_auth_mode_to_string(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN:
+        return "OPEN";
+    case WIFI_AUTH_WEP:
+        return "WEP";
+    case WIFI_AUTH_WPA_PSK:
+        return "WPA_PSK";
+    case WIFI_AUTH_WPA2_PSK:
+        return "WPA2_PSK";
+    case WIFI_AUTH_WPA_WPA2_PSK:
+        return "WPA_WPA2_PSK";
+    case WIFI_AUTH_ENTERPRISE:
+        return "WPA2_ENTERPRISE";
+    case WIFI_AUTH_WPA3_PSK:
+        return "WPA3_PSK";
+    case WIFI_AUTH_WPA2_WPA3_PSK:
+        return "WPA2_WPA3_PSK";
+    case WIFI_AUTH_WAPI_PSK:
+        return "WAPI_PSK";
+    case WIFI_AUTH_OWE:
+        return "OWE";
+    case WIFI_AUTH_WPA3_ENT_192:
+        return "WPA3_ENT_192";
+    case WIFI_AUTH_DPP:
+        return "DPP";
+    case WIFI_AUTH_WPA3_ENTERPRISE:
+        return "WPA3_ENTERPRISE";
+    case WIFI_AUTH_WPA2_WPA3_ENTERPRISE:
+        return "WPA2_WPA3_ENTERPRISE";
+    default:
+        return "OTHER";
+    }
+}
 
 static void set_output_low(gpio_num_t pin)
 {
@@ -118,6 +172,30 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         if (state->stopping) {
             return;
         }
+        if (state->using_cached_bssid) {
+            state->using_cached_bssid = false;
+            state->cache_fallback = true;
+            state->sta_config.sta.bssid_set = false;
+            memset(state->sta_config.sta.bssid, 0,
+                   sizeof(state->sta_config.sta.bssid));
+            state->sta_config.sta.channel = 0;
+            s_ap_cache.valid = false;
+            ESP_LOGW(TAG,
+                     "Cached BSSID/channel connection failed; falling back to normal scan");
+            if (state->retry_count < WIFI_MAX_RETRY) {
+                state->retry_count++;
+                esp_err_t cfg_err = esp_wifi_set_config(WIFI_IF_STA, &state->sta_config);
+                if (cfg_err != ESP_OK) {
+                    ESP_LOGW(TAG, "Fallback esp_wifi_set_config failed: %s",
+                             esp_err_to_name(cfg_err));
+                }
+                esp_wifi_connect();
+            } else {
+                ESP_LOGE(TAG, "Wi-Fi failed after %d retries", WIFI_MAX_RETRY);
+                xEventGroupSetBits(state->event_group, WIFI_FAILED_BIT);
+            }
+            return;
+        }
         if (state->retry_count < WIFI_MAX_RETRY) {
             state->retry_count++;
             ESP_LOGW(TAG, "Wi-Fi disconnected; retrying (%d/%d)", state->retry_count, WIFI_MAX_RETRY);
@@ -132,6 +210,25 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         state->retry_count = 0;
+        const int64_t elapsed_us = esp_timer_get_time() - state->connect_started_us;
+        s_last_connect_telemetry.connect_ms =
+            elapsed_us > 0 ? (uint32_t)(elapsed_us / 1000LL) : 0U;
+        s_last_connect_telemetry.cache_hit =
+            state->using_cached_bssid && !state->cache_fallback;
+        s_last_connect_telemetry.cache_fallback = state->cache_fallback;
+        s_last_connect_telemetry.auth_mode[0] = '\0';
+
+        wifi_ap_record_t ap_info;
+        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+            s_ap_cache.magic = WIFI_AP_CACHE_MAGIC;
+            memcpy(s_ap_cache.bssid, ap_info.bssid, sizeof(s_ap_cache.bssid));
+            s_ap_cache.channel = ap_info.primary;
+            s_ap_cache.valid = (ap_info.primary > 0);
+            snprintf(s_last_connect_telemetry.auth_mode,
+                     sizeof(s_last_connect_telemetry.auth_mode), "%s",
+                     wifi_auth_mode_to_string(ap_info.authmode));
+        }
+
         ESP_LOGI(TAG, "Wi-Fi connected: ip=" IPSTR " gateway=" IPSTR " netmask=" IPSTR,
                  IP2STR(&event->ip_info.ip),
                  IP2STR(&event->ip_info.gw),
@@ -154,7 +251,9 @@ static esp_err_t init_nvs_for_wifi(void)
 static esp_err_t start_wifi_sta(void)
 {
     memset(&s_wifi_state, 0, sizeof(s_wifi_state));
+    memset(&s_last_connect_telemetry, 0, sizeof(s_last_connect_telemetry));
     s_wifi_state.retry_count = 0;
+    s_wifi_state.connect_started_us = esp_timer_get_time();
     s_wifi_state.event_group = xEventGroupCreate();
     if (!s_wifi_state.event_group) {
         ESP_LOGE(TAG, "failed to create Wi-Fi event group");
@@ -180,12 +279,46 @@ static esp_err_t start_wifi_sta(void)
         goto fail;
     }
 
+#if defined(WIFI_STATIC_IP) && defined(WIFI_NETMASK) && defined(WIFI_GATEWAY)
+    {
+        esp_err_t dhcp_err = esp_netif_dhcpc_stop(s_wifi_state.netif);
+        if (dhcp_err != ESP_OK && dhcp_err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+            ESP_LOGW(TAG, "esp_netif_dhcpc_stop failed: %s", esp_err_to_name(dhcp_err));
+        }
+        esp_netif_ip_info_t ip_info;
+        memset(&ip_info, 0, sizeof(ip_info));
+        ip_info.ip.addr = esp_ip4addr_aton(WIFI_STATIC_IP);
+        ip_info.netmask.addr = esp_ip4addr_aton(WIFI_NETMASK);
+        ip_info.gw.addr = esp_ip4addr_aton(WIFI_GATEWAY);
+        esp_err_t ip_err = esp_netif_set_ip_info(s_wifi_state.netif, &ip_info);
+        if (ip_err != ESP_OK) {
+            ESP_LOGW(TAG, "esp_netif_set_ip_info failed: %s", esp_err_to_name(ip_err));
+        }
+#if defined(WIFI_DNS)
+        esp_netif_dns_info_t dns_info;
+        memset(&dns_info, 0, sizeof(dns_info));
+        dns_info.ip.u_addr.ip4.addr = esp_ip4addr_aton(WIFI_DNS);
+        dns_info.ip.type = ESP_IPADDR_TYPE_V4;
+        esp_err_t dns_err = esp_netif_set_dns_info(s_wifi_state.netif, ESP_NETIF_DNS_MAIN, &dns_info);
+        if (dns_err != ESP_OK) {
+            ESP_LOGW(TAG, "esp_netif_set_dns_info failed: %s", esp_err_to_name(dns_err));
+        }
+#endif
+        ESP_LOGI(TAG, "Configured static IP before Wi-Fi start: %s", WIFI_STATIC_IP);
+    }
+#endif
+
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&cfg);
     if (err != ESP_OK) {
         goto fail;
     }
     s_wifi_state.wifi_initialized = true;
+
+    err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err != ESP_OK) {
+        goto fail;
+    }
 
     err = esp_event_handler_instance_register(WIFI_EVENT,
                                                ESP_EVENT_ANY_ID,
@@ -204,7 +337,7 @@ static esp_err_t start_wifi_sta(void)
         goto fail;
     }
 
-    wifi_config_t wifi_config = {
+    s_wifi_state.sta_config = (wifi_config_t){
         .sta = {
             .ssid = WIFI_SSID,
             .password = WIFI_PASSWORD,
@@ -216,12 +349,21 @@ static esp_err_t start_wifi_sta(void)
 #endif
         },
     };
+    if (s_ap_cache.magic == WIFI_AP_CACHE_MAGIC && s_ap_cache.valid &&
+        s_ap_cache.channel > 0) {
+        s_wifi_state.sta_config.sta.bssid_set = true;
+        memcpy(s_wifi_state.sta_config.sta.bssid, s_ap_cache.bssid,
+               sizeof(s_wifi_state.sta_config.sta.bssid));
+        s_wifi_state.sta_config.sta.channel = s_ap_cache.channel;
+        s_wifi_state.sta_config.sta.scan_method = WIFI_FAST_SCAN;
+        s_wifi_state.using_cached_bssid = true;
+    }
 
     err = esp_wifi_set_mode(WIFI_MODE_STA);
     if (err != ESP_OK) {
         goto fail;
     }
-    err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    err = esp_wifi_set_config(WIFI_IF_STA, &s_wifi_state.sta_config);
     if (err != ESP_OK) {
         goto fail;
     }
@@ -233,23 +375,6 @@ static esp_err_t start_wifi_sta(void)
 
     // Disable modem sleep power save for minimum latency during active transfers
     (void)esp_wifi_set_ps(WIFI_PS_NONE);
-
-#if defined(WIFI_STATIC_IP) && defined(WIFI_NETMASK) && defined(WIFI_GATEWAY)
-    esp_netif_dhcpc_stop(s_wifi_state.netif);
-    esp_netif_ip_info_t ip_info;
-    memset(&ip_info, 0, sizeof(ip_info));
-    ip_info.ip.addr = esp_ip4addr_aton(WIFI_STATIC_IP);
-    ip_info.netmask.addr = esp_ip4addr_aton(WIFI_NETMASK);
-    ip_info.gw.addr = esp_ip4addr_aton(WIFI_GATEWAY);
-    esp_netif_set_ip_info(s_wifi_state.netif, &ip_info);
-#if defined(WIFI_DNS)
-    esp_netif_dns_info_t dns_info;
-    dns_info.ip.u_addr.ip4.addr = esp_ip4addr_aton(WIFI_DNS);
-    dns_info.ip.type = ESP_IPADDR_TYPE_V4;
-    esp_netif_set_dns_info(s_wifi_state.netif, ESP_NETIF_DNS_MAIN, &dns_info);
-#endif
-    ESP_LOGI(TAG, "Configured static IP: %s", WIFI_STATIC_IP);
-#endif
 
     ESP_LOGI(TAG, "Wi-Fi STA started; waiting for connection");
     return ESP_OK;
@@ -355,14 +480,59 @@ esp_err_t wifi_bringup_get_rssi(int *rssi_dbm)
     return err;
 }
 
-esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
-                                             const char *event_type,
-                                             const char *device_id,
-                                             const char *firmware_version,
-                                             uint32_t battery_millivolts,
-                                             uint32_t session_ends_in_ms,
-                                             bool dispatch_alerts,
-                                             int timeout_ms)
+esp_err_t wifi_bringup_get_connect_telemetry(wifi_connect_telemetry_t *out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = s_last_connect_telemetry;
+    return ESP_OK;
+}
+
+static bool json_append_fmt(char *buf, size_t buf_size, size_t *offset,
+                            const char *fmt, ...)
+{
+    if (!buf || !offset || *offset >= buf_size) {
+        return false;
+    }
+    va_list args;
+    va_start(args, fmt);
+    const int written = vsnprintf(buf + *offset, buf_size - *offset, fmt, args);
+    va_end(args);
+    if (written < 0 || (size_t)written >= buf_size - *offset) {
+        return false;
+    }
+    *offset += (size_t)written;
+    return true;
+}
+
+static bool is_safe_auth_mode_token(const char *auth_mode)
+{
+    if (!auth_mode || auth_mode[0] == '\0') {
+        return false;
+    }
+    size_t len = 0;
+    for (; auth_mode[len] != '\0'; ++len) {
+        const unsigned char c = (unsigned char)auth_mode[len];
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '_';
+        if (!ok || len >= 24U) {
+            return false;
+        }
+    }
+    return len > 0 && len <= 24U;
+}
+
+esp_err_t wifi_bringup_trigger_event_with_telemetry_timeout(
+    const char *event_id,
+    const char *event_type,
+    const char *device_id,
+    const char *firmware_version,
+    uint32_t battery_millivolts,
+    uint32_t session_ends_in_ms,
+    bool dispatch_alerts,
+    const doorbell_telemetry_t *telemetry,
+    int timeout_ms)
 {
     if (!event_id || strlen(event_id) < 8 || !event_type ||
         event_type[0] == '\0') {
@@ -384,35 +554,78 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
     } else {
         snprintf(ends_text, sizeof(ends_text), "null");
     }
-    char body[480];
-    int body_len;
-    if (has_rssi) {
-        body_len = snprintf(body, sizeof(body),
-                            "{\"eventId\":\"%s\",\"eventType\":\"%s\","
-                            "\"deviceId\":\"%s\",\"firmwareVersion\":\"%s\","
-                            "\"dispatchAlerts\":%s,"
-                            "\"wifiRssiDbm\":%d,"
-                            "\"batteryMillivolts\":%s,"
-                            "\"sessionEndsInMs\":%s}",
-                            event_id, event_type,
-                            device_id ? device_id : "",
-                            firmware_version ? firmware_version : "",
-                            dispatch_alerts ? "true" : "false",
-                            rssi_dbm, battery_text, ends_text);
-    } else {
-        body_len = snprintf(body, sizeof(body),
-                            "{\"eventId\":\"%s\",\"eventType\":\"%s\","
-                            "\"deviceId\":\"%s\",\"firmwareVersion\":\"%s\","
-                            "\"dispatchAlerts\":%s,"
-                            "\"batteryMillivolts\":%s,"
-                            "\"sessionEndsInMs\":%s}",
-                            event_id, event_type,
-                            device_id ? device_id : "",
-                            firmware_version ? firmware_version : "",
-                            dispatch_alerts ? "true" : "false",
-                            battery_text, ends_text);
+
+    char body[768];
+    size_t body_len = 0;
+    bool ok = json_append_fmt(
+        body, sizeof(body), &body_len,
+        "{\"eventId\":\"%s\",\"eventType\":\"%s\","
+        "\"deviceId\":\"%s\",\"firmwareVersion\":\"%s\","
+        "\"dispatchAlerts\":%s",
+        event_id, event_type,
+        device_id ? device_id : "",
+        firmware_version ? firmware_version : "",
+        dispatch_alerts ? "true" : "false");
+    if (ok && has_rssi) {
+        ok = json_append_fmt(body, sizeof(body), &body_len,
+                             ",\"wifiRssiDbm\":%d", rssi_dbm);
     }
-    if (body_len < 0 || (size_t)body_len >= sizeof(body)) {
+    if (ok) {
+        ok = json_append_fmt(body, sizeof(body), &body_len,
+                             ",\"batteryMillivolts\":%s,\"sessionEndsInMs\":%s",
+                             battery_text, ends_text);
+    }
+    if (ok && telemetry) {
+        if (telemetry->has_boot_to_app_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"bootToAppMs\":%" PRIu32,
+                                 telemetry->boot_to_app_ms);
+        }
+        if (ok && telemetry->has_battery_read_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"batteryReadMs\":%" PRIu32,
+                                 telemetry->battery_read_ms);
+        }
+        if (ok && telemetry->has_camera_init_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"cameraInitMs\":%" PRIu32,
+                                 telemetry->camera_init_ms);
+        }
+        if (ok && telemetry->has_camera_capture_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"cameraCaptureMs\":%" PRIu32,
+                                 telemetry->camera_capture_ms);
+        }
+        if (ok && telemetry->has_wifi_connect_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"wifiConnectMs\":%" PRIu32,
+                                 telemetry->wifi_connect_ms);
+        }
+        if (ok && telemetry->has_press_to_trigger_ms) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"pressToTriggerMs\":%" PRIu32,
+                                 telemetry->press_to_trigger_ms);
+        }
+        if (ok && is_safe_auth_mode_token(telemetry->wifi_auth_mode)) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"wifiAuthMode\":\"%s\"",
+                                 telemetry->wifi_auth_mode);
+        }
+        if (ok && telemetry->has_overlap_atten_db) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"overlapAttenDb\":%" PRIu32,
+                                 telemetry->overlap_atten_db);
+        }
+        if (ok && telemetry->has_telemetry_flags) {
+            ok = json_append_fmt(body, sizeof(body), &body_len,
+                                 ",\"telemetryFlags\":%" PRIu32,
+                                 telemetry->telemetry_flags);
+        }
+    }
+    if (ok) {
+        ok = json_append_fmt(body, sizeof(body), &body_len, "}");
+    }
+    if (!ok) {
         return ESP_ERR_INVALID_SIZE;
     }
 
@@ -436,7 +649,7 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
     ESP_LOGI(TAG, "Sending early %s trigger id=%s (timeout=%d ms)", event_type, event_id, config.timeout_ms);
     int status_code = 0;
     esp_err_t err = perform_bounded_request(
-        client, body, (size_t)body_len, deadline_us, &status_code);
+        client, body, body_len, deadline_us, &status_code);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "Early trigger HTTP status=%d", status_code);
         if (status_code < 200 || status_code >= 300) {
@@ -450,6 +663,20 @@ esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
     return err;
+}
+
+esp_err_t wifi_bringup_trigger_event_timeout(const char *event_id,
+                                             const char *event_type,
+                                             const char *device_id,
+                                             const char *firmware_version,
+                                             uint32_t battery_millivolts,
+                                             uint32_t session_ends_in_ms,
+                                             bool dispatch_alerts,
+                                             int timeout_ms)
+{
+    return wifi_bringup_trigger_event_with_telemetry_timeout(
+        event_id, event_type, device_id, firmware_version, battery_millivolts,
+        session_ends_in_ms, dispatch_alerts, NULL, timeout_ms);
 }
 
 esp_err_t wifi_bringup_trigger_event(const char *event_id,

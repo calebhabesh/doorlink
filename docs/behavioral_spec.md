@@ -1,8 +1,9 @@
 # Smart Doorbell Production Interaction Contract
 
-This is the locked production behavior for the Rev C door-mounted device. It
-defines product behavior; hardware-dependent timing and audio quality still
-require validation on the assembled board after firmware changes.
+This is the locked production behavior for Firmware v8 on the Rev C door-mounted
+device. It defines product behavior; hardware-dependent timing, door-mounted
+latency, and hallway chime loudness still require measurement and validation on
+the assembled door-mounted board after OTA installation.
 
 ## Non-negotiable hardware rules
 
@@ -48,13 +49,19 @@ ineligible for a delayed chime.
 ## First press
 
 1. GPIO2 must remain stable for 20 ms.
-2. Start the ring LED and the complete local chime on the camera-safe 12 dB
-   profile.
-3. Keep RF quiesced and start the initial QXGA snapshot without waiting for the
-   camera-safe chime to finish. Capture the first complete frame; do not spend
-   several QXGA frame periods on unrequested convergence discards.
-4. Return the camera frame, disable U9, connect Wi-Fi, and send the authenticated
-   gateway trigger.
+2. Perform a fast 8-sample battery ADC read (200 us spacing) on GPIO1, then start
+   the ring LED and the complete remastered local chime on the guarded
+   camera-overlap profile (9 dB attenuation when battery >= 3,750 mV and no
+   brownout latch is active; otherwise 12 dB).
+3. Keep RF quiesced and start the initial snapshot (QXGA 2048x1536 by default,
+   or 1024x768 2x2 hardware-binned XGA when the gateway selects `xga-fast`)
+   without waiting for the camera-safe chime to finish, using fast OV5640
+   startup with automatic stock-delay retry fallback if needed. Capture the
+   first complete frame; do not spend several frame periods on unrequested
+   convergence discards.
+4. Return the camera frame, disable U9, connect Wi-Fi (using pre-start static IP
+   and the RTC BSSID/channel cache with normal-scan fallback), and send the
+   authenticated gateway trigger (including optional per-stage telemetry).
 5. Upload the owned JPEG immediately, without waiting for button release or a
    visitor recording to finish.
 6. If the visitor is still holding when the complete chime releases I2S, start
@@ -126,32 +133,41 @@ reply delivery only after the ESP32 playback acknowledgement.
 
 The production speaker paths apply 6 dB of digital attenuation by default to
 support the 4-ohm enclosure speaker without demanding the full-scale current
-used during the failed integrated test. Local chimes and homeowner replies both
-use the same setting and a 25 ms linear fade-in/fade-out envelope. These values
+used during the failed integrated test. Repress chimes and homeowner replies both
+use this 6 dB setting and a 15 ms linear fade-in/fade-out envelope. These values
 are build-time configurable through
 `CONFIG_SMART_DOORBELL_SPEAKER_ATTENUATION_DB` and
-`CONFIG_SMART_DOORBELL_SPEAKER_RAMP_MS`.
+`CONFIG_SMART_DOORBELL_SPEAKER_RAMP_MS`. The embedded chime asset
+(`main/assets/doorbell_chime.pcm`, deterministically remastered by
+`scripts/remaster-chime.py`) is 44.1 kHz 16-bit signed LE stereo PCM trimmed to
+~1.79 s with high-pass filtering, presence boost, dynamic compression/limiting,
+and `-0.5 dBFS` peak normalization.
 
 The initial camera capture runs before Wi-Fi startup so network latency cannot
 move the shutter toward button release. Its owned JPEG is also uploaded before
 joining a held-button recording. Gateway triggers remain idempotent per physical
-`pressId`, and the gateway acknowledges and persists each press without waiting
-for Home Assistant. Whole-home webhook delivery uses a 1.5-second leading-edge
-cooldown: the first request
-dispatches immediately, requests during the cooldown are dropped, and the first
-request after expiry dispatches immediately. No trailing webhook is retained,
-so rapid presses cannot become a delayed playback burst. Repress uploads never
-act as fallback chime requests.
+`pressId`, and the gateway dispatches async Home Assistant chime and ntfy
+notifications ahead of synchronous PostgreSQL writes while acknowledging and
+persisting each press without waiting for Home Assistant. Whole-home webhook
+delivery uses a 1.5-second leading-edge cooldown: the first request dispatches
+immediately, requests during the cooldown are dropped, and the first request
+after expiry dispatches immediately. No trailing webhook is retained, so rapid
+presses cannot become a delayed playback burst. Repress uploads never act as
+fallback chime requests.
 
-The first press claims the bounded 12 dB camera-overlap profile before playback
-starts, so RF shutdown and camera startup no longer wait for the complete
-waveform. Represses during the boundary restart the same complete quiet
-waveform. If that low-power chime already owns AMP_EN, camera rail enable waits
-for its 25 ms ramp plus a 5 ms guard before adding the camera load. Camera
-startup still refuses overlap with any unverified speaker owner. Visitor
-microphone and homeowner playback retain I2S priority. Transient I2S DMA
-backpressure during QXGA work is retried in place and is not treated as the end
-of the chime.
+The first press evaluates `chime_policy.hpp` against the wake's battery reading
+and NVS brownout latch (`audio/cam_ovl_safe`, latched on `ESP_RST_BROWNOUT` and
+cached in `RTC_DATA_ATTR`) to claim the guarded camera-overlap profile before
+playback starts: 9 dB target attenuation when battery is at least 3,750 mV and
+unlatched, or 12 dB fallback otherwise. Because this bounded profile is armed
+before claiming I2S, RF shutdown and camera startup do not wait for the
+complete waveform. Represses during the boundary restart the same complete quiet
+waveform. If that low-power chime already owns `AMP_EN`, camera rail enable
+waits for its 15 ms ramp plus a 5 ms guard (20 ms stagger) before adding the
+camera load. Camera startup still refuses overlap with any unverified speaker
+owner. Visitor microphone and homeowner playback retain I2S priority. Transient
+I2S DMA backpressure during camera work is retried in place and is not treated as
+the end of the chime.
 
 Normal session expiry stops button monitoring first, then allows an already
 audible local chime to drain before entering sleep. Firmware force-stops that
@@ -185,12 +201,15 @@ Legacy event rows remain readable during rollout; rows with the historical
 | Constant | Value |
 | --- | ---: |
 | GPIO2 stable debounce | 20 ms |
+| Battery ADC read | 8 samples, 200 us spacing |
 | Minimum retained visitor audio | 1,000 ms |
 | Maximum visitor recording | 15,000 ms |
 | Repress chime-to-microphone handoff | 1,200 ms |
-| Production speaker attenuation | 6 dB |
-| Speaker fade-in/fade-out | 25 ms |
-| Camera-overlap chime | Full waveform at 12 dB attenuation |
+| Production speaker attenuation (repress / PTT) | 6 dB |
+| Speaker fade-in/fade-out | 15 ms |
+| Camera-overlap chime | Full remastered waveform (~1.79 s) at 9 dB target attenuation (12 dB if < 3,750 mV or brownout latched) |
+| Camera rail settle / overlap stagger | 15 ms settle / 20 ms overlap stagger (15 ms ramp + 5 ms guard) |
+| Initial snapshot resolution | QXGA (2048x1536) default; optional `xga-fast` (1024x768 2x2 binned) |
 | Discarded first-snapshot convergence frames | 0 |
 | Repress edge-request timeout | 750 ms, no waiting queue |
 | Whole-home chime cooldown | 1,500 ms, leading edge, no queue |

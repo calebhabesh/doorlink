@@ -9,13 +9,12 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "esp_rom_sys.h"
 
 static const char *TAG = "battery_monitor";
 
-#define BATTERY_SAMPLE_COUNT 16U
-#define BATTERY_SAMPLE_INTERVAL_MS 2U
+#define BATTERY_SAMPLE_COUNT 8U
+#define BATTERY_SAMPLE_INTERVAL_US 200U
 #define BATTERY_DIVIDER_RATIO 2U
 #define BATTERY_PLAUSIBLE_MIN_MV 2500U
 #define BATTERY_PLAUSIBLE_MAX_MV 5000U
@@ -120,7 +119,7 @@ esp_err_t battery_monitor_read(battery_measurement_t *measurement)
         raw_sum += (uint32_t)raw;
         ++measurement->samples_read;
         if (i + 1U < BATTERY_SAMPLE_COUNT) {
-            vTaskDelay(pdMS_TO_TICKS(BATTERY_SAMPLE_INTERVAL_MS));
+            esp_rom_delay_us(BATTERY_SAMPLE_INTERVAL_US);
         }
     }
 

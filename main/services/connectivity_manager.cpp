@@ -32,21 +32,28 @@ esp_err_t ConnectivityManager::connect(int timeout_ms)
     return err;
 }
 
+wifi_connect_telemetry_t ConnectivityManager::last_connect_telemetry() const
+{
+    wifi_connect_telemetry_t telemetry{};
+    (void)wifi_bringup_get_connect_telemetry(&telemetry);
+    return telemetry;
+}
+
 esp_err_t ConnectivityManager::trigger(const char *event_id,
                                        const char *event_type,
                                        const char *device_id,
                                        const char *firmware_version,
                                        bool dispatch_alerts,
-                                       int timeout_ms) const
+                                       int timeout_ms,
+                                       const doorbell_telemetry_t *telemetry) const
 {
     if (!connected_.load()) {
         return ESP_ERR_INVALID_STATE;
     }
-    return wifi_bringup_trigger_event_timeout(event_id, event_type, device_id,
-                                      firmware_version,
-                                      battery_millivolts_.load(),
-                                      session_ends_in_ms(),
-                                      dispatch_alerts, timeout_ms);
+    return wifi_bringup_trigger_event_with_telemetry_timeout(
+        event_id, event_type, device_id, firmware_version,
+        battery_millivolts_.load(), session_ends_in_ms(), dispatch_alerts,
+        telemetry, timeout_ms);
 }
 
 std::uint32_t ConnectivityManager::session_ends_in_ms() const

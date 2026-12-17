@@ -97,7 +97,7 @@ cmd_build() {
   # gateway work in progress does not change the image. main/config.h is
   # gitignored and holds the secrets, so it never counts.
   revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-  dirty="$(git -C "$ROOT_DIR" status --porcelain -- main CMakeLists.txt \
+  dirty="$(git -C "$ROOT_DIR" status --porcelain -- main components CMakeLists.txt \
     partitions.csv sdkconfig.defaults config/firmware version.txt dependencies.lock)"
   if [[ -n "$dirty" ]]; then
     [[ "${DOORBELL_FIRMWARE_ALLOW_DIRTY:-0}" == 1 ]] || die "firmware sources have uncommitted changes:
@@ -230,6 +230,9 @@ cmd_flash_usb() {
   for file in bootloader.bin partition-table.bin ota_data_initial.bin app.bin release.txt; do
     [[ -f "$usb/$file" ]] || die "missing $usb/$file; run: $0 build"
   done
+  if grep -q '^commit=.*-dirty$' "$usb/release.txt" && [[ "${DOORBELL_FIRMWARE_ALLOW_DIRTY:-0}" != 1 ]]; then
+    die "$usb/release.txt was built from uncommitted changes; commit first and rerun '$0 build' (or set DOORBELL_FIRMWARE_ALLOW_DIRTY=1 for a bench test)."
+  fi
   load_idf
   espsecure verify-signature --version 2 --keyfile "$KEY" "$usb/app.bin" >/dev/null ||
     die "$usb/app.bin is not signed with $KEY"

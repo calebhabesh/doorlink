@@ -12,7 +12,7 @@ namespace {
 constexpr const char *kTag = "CameraService";
 constexpr const char *kNvsNamespace = "camera";
 constexpr const char *kNvsKey = "tuning";
-constexpr std::uint32_t kRtcCacheMagic = 0x43414d31;  // "CAM1"
+constexpr std::uint32_t kRtcCacheMagic = 0x43414d32;  // "CAM2"
 
 // A copy of the stored settings that survives deep sleep, so a press does not
 // wait for NVS before its photo. Any reset clears it and NVS is read instead.
@@ -81,12 +81,38 @@ void CapturedImage::reset()
 esp_err_t CameraService::capture(CapturedImage &image, int timeout_ms) const
 {
     image.reset();
+    if (timeout_ms <= 0) return ESP_ERR_INVALID_ARG;
     const camera_tuning_t tuning = current_tuning();
-    const esp_err_t err =
-        camera_capture_qxga_owned_tuned(&image.image_, &tuning, timeout_ms);
-    if (err != ESP_OK) {
-        ESP_LOGE(kTag, "QXGA capture failed: %s", esp_err_to_name(err));
+    const std::int64_t started_us = esp_timer_get_time();
+    const std::int64_t deadline_us =
+        started_us + static_cast<std::int64_t>(timeout_ms) * 1000LL;
+
+    const int attempt1_budget_ms =
+        timeout_ms > 2400 ? timeout_ms / 2 : timeout_ms;
+    esp_err_t err = camera_capture_qxga_owned_with_mode(
+        &image.image_, &tuning, attempt1_budget_ms, true);
+    if (err == ESP_OK) {
+        return ESP_OK;
     }
+
+    const int remaining_ms =
+        static_cast<int>((deadline_us - esp_timer_get_time()) / 1000LL);
+    if (remaining_ms > 0) {
+        ESP_LOGW(kTag,
+                 "Fast camera init failed (%s); retrying with stock delays (%d ms left)",
+                 esp_err_to_name(err), remaining_ms);
+        image.reset();
+        err = camera_capture_qxga_owned_with_mode(
+            &image.image_, &tuning, remaining_ms, false);
+        if (err == ESP_OK) {
+            image.image_.timing.used_stock_fallback = true;
+            image.image_.timing.total_ms = static_cast<std::uint32_t>(
+                (esp_timer_get_time() - started_us) / 1000LL);
+            return ESP_OK;
+        }
+    }
+
+    ESP_LOGE(kTag, "Camera capture failed: %s", esp_err_to_name(err));
     return err;
 }
 
@@ -115,11 +141,12 @@ esp_err_t CameraService::store_tuning(const camera_tuning_t &tuning) const
     }
     remember(tuning);
     ESP_LOGI(kTag,
-             "Next photo uses profile %u (gain_ceiling=0x%03x max_exposure=%u jpeg_quality=%u)",
+             "Next photo uses profile %u (gain_ceiling=0x%03x max_exposure=%u jpeg_quality=%u frame_size_mode=%u)",
              static_cast<unsigned>(tuning.profile),
              static_cast<unsigned>(tuning.gain_ceiling),
              static_cast<unsigned>(tuning.max_exposure_lines),
-             static_cast<unsigned>(tuning.jpeg_quality));
+             static_cast<unsigned>(tuning.jpeg_quality),
+             static_cast<unsigned>(tuning.frame_size_mode));
     return ESP_OK;
 }
 

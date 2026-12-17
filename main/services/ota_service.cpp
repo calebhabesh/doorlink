@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "camera_power.h"
 #include "config.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
@@ -373,19 +374,54 @@ bool OtaService::running_image_pending() const
            state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
-void OtaService::confirm_or_roll_back(ConnectivityManager &connectivity) const
+void OtaService::confirm_or_roll_back(CameraService &camera,
+                                      ConnectivityManager &connectivity) const
 {
     const char *version = esp_app_get_description()->version;
     ESP_LOGW(kTag, "Version %s is installed but unconfirmed; running its self-test",
              version);
 
+    // Step 1 (PWR-01: RF guaranteed off): verify a 1-frame camera capture and
+    // confirm camera rails power down cleanly before enabling Wi-Fi.
+    CapturedImage test_image;
+    const esp_err_t cam_err = camera.capture(test_image, 4000);
+    const bool image_valid = test_image.valid();
+    const camera_capture_timing_t cam_timing = test_image.timing();
+    test_image.reset();
+
+    bool cam_power_stuck = camera_power_is_enabled();
+    if (cam_power_stuck) {
+        ESP_LOGE(kTag, "Camera power remained enabled after OTA self-test capture; disabling");
+        (void)camera_power_disable();
+    }
+
+    if (cam_err != ESP_OK || !image_valid || cam_power_stuck) {
+        ESP_LOGE(kTag,
+                 "OTA camera self-test failed (err=%s valid=%d cam_pwr=%d); rolling back without enabling Wi-Fi",
+                 esp_err_to_name(cam_err), image_valid ? 1 : 0,
+                 cam_power_stuck ? 1 : 0);
+        roll_back_or_keep();
+        return;
+    }
+
+    char detail[64];
+    const int detail_len = std::snprintf(
+        detail, sizeof(detail), "self_test_passed:%s_%" PRIu32 "ms",
+        cam_timing.used_stock_fallback ? "cam_fallback" : "cam_fast",
+        cam_timing.total_ms);
+    const char *report_detail =
+        (detail_len > 0 && static_cast<std::size_t>(detail_len) < sizeof(detail))
+            ? detail
+            : "self_test_passed";
+
+    // Step 2 (Camera off): join Wi-Fi and require gateway acknowledgement.
     bool acknowledged = false;
     const esp_err_t wifi_err = connectivity.connect(kSelfTestWifiTimeoutMs);
     if (wifi_err == ESP_OK && !kForceSelfTestFailure) {
         for (int attempt = 1; attempt <= kSelfTestReportAttempts && !acknowledged;
              ++attempt) {
             acknowledged =
-                post_report("installed", running_version(), "self_test_passed") == ESP_OK;
+                post_report("installed", running_version(), report_detail) == ESP_OK;
             if (!acknowledged && attempt < kSelfTestReportAttempts) {
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
@@ -395,7 +431,8 @@ void OtaService::confirm_or_roll_back(ConnectivityManager &connectivity) const
     if (acknowledged) {
         const esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
         if (err == ESP_OK) {
-            ESP_LOGI(kTag, "Self-test passed; version %s confirmed", version);
+            ESP_LOGI(kTag, "Self-test passed (%s); version %s confirmed",
+                     report_detail, version);
             return;
         }
         ESP_LOGE(kTag, "Could not confirm version %s: %s", version,

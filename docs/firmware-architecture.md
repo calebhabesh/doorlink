@@ -8,18 +8,46 @@ explicit, isolated configuration.
 ## Runtime path
 
 `app_main.cpp` selects either a diagnostic image or `DoorbellController`.
-Production mode follows this bounded session sequence:
+Production mode (Firmware v8) follows this bounded session sequence:
 
-1. `BOOTING`: reapply the retained camera/audio-safe GPIO state, release the
-   sleep holds without a pad glitch, and classify the wake.
-2. `LOCAL_CHIME`: start the bounded low-power camera-overlap chime profile. One
-   playback claim, including rapid repress retriggers, has a 15-second wall
-   limit and a 1.5-second zero-progress I2S limit.
-3. `CAPTURING`: with RF off, enable GPIO42/U9, initialize the OV5640, capture QXGA, copy the
-   JPEG to owned PSRAM, return the frame, deinitialize the driver, and disable
-   U9.
-4. `CONNECTING` / `TRIGGERING`: connect Wi-Fi after shutter close and post the
-   authenticated session/press trigger.
+1. `BOOTING`: `wake_stub.c` captures the RTC slow-clock tick count in
+   `RTC_DATA_ATTR` (`rtc_timer_ll_get_cycle_count(0)`) on EXT0 wake, which
+   `wake_stub_consume_boot_to_app_ms()` converts to `bootToAppMs` at
+   `DoorbellController::run()` entry. The controller reapplies the retained
+   camera/audio-safe GPIO state, releases sleep holds without a pad glitch,
+   resolves the NVS brownout latch (`ESP_RST_BROWNOUT` -> `audio/cam_ovl_safe`,
+   cached in `RTC_DATA_ATTR`), classifies the wake, and performs a fast
+   8-sample GPIO1 battery ADC read (`200 us` spacing).
+2. `LOCAL_CHIME`: `chime_policy.hpp` selects the guarded camera-overlap
+   attenuation (`9 dB` when battery `>= 3,750 mV` and unlatched, else `12 dB`
+   safe fallback) and passes it to
+   `chime_player_set_camera_overlap_attenuation_db()` before starting the
+   remastered chime asset. One playback claim, including rapid repress
+   retriggers, has a 15-second wall limit and a 1.5-second zero-progress I2S
+   limit.
+3. `CAPTURING`: with RF off (`PWR-01`), enable GPIO42/U9 (`15 ms` rail settle,
+   preceded by a `20 ms` stagger—`35 ms` total—when the low-power overlap chime
+   owns `AMP_EN`),
+   initialize the OV5640 via vendored `components/esp32-camera` fast startup
+   (`esp_camera_set_fast_init(true)` + deferred `esp_camera_start()` after
+   orientation, full-readout, AEC, and gain-ceiling setup, with automatic retry
+   using stock delays if needed), capture QXGA (`2048x1536` default,
+   `frame_size_mode = 0`) or gateway-selected `xga-fast` (`1024x768` 2x2
+   binned, `frame_size_mode = 1`), copy the JPEG to owned PSRAM, return the
+   frame, deinitialize the driver, and disable U9 (`PWR-02`). Diagnostic SCCB
+   register dumps (`log_sensor_diag()` and `0x5306`/`0x5308` readback) are
+   gated behind `ESP_LOG_DEBUG` so production `WARN` builds avoid redundant
+   I2C reads while keeping `read_aec_state()`.
+4. `CONNECTING` / `TRIGGERING`: connect Wi-Fi after shutter close using pre-start
+   static IP (`esp_netif_dhcpc_stop()`, `esp_netif_set_ip_info()`,
+   `esp_netif_set_dns_info()` before `esp_wifi_start()`), `WIFI_STORAGE_RAM`
+   (preserving PHY calibration in NVS), and the `RTC_DATA_ATTR` AP
+   BSSID/channel cache (`s_ap_cache`) with automatic normal-scan fallback on
+   disconnect. Post the authenticated session/press trigger to
+   `/api/events/trigger` with optional per-stage timing telemetry
+   (`bootToAppMs`, `batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`,
+   `wifiConnectMs`, `pressToTriggerMs`, `wifiAuthMode`, `overlapAttenDb`, and
+   `telemetryFlags`).
 5. `UPLOADING`: independently POST available JPEG and visitor WAV media under
    stable per-press identifiers. All retries share one stage wall deadline.
 6. `VISITOR_RECORDING`: if GPIO2 remains held after the first chime, or on any
@@ -39,34 +67,45 @@ gateway and gives media a stable object key.
 
 ## Ownership and boundaries
 
+Repository layout keeps firmware sources under `main/` with the vendored
+camera driver in `components/esp32-camera/`, Spring Boot gateway under
+`gateway/`, Next.js dashboard under `dashboard/`, and local Docker Compose
+infrastructure (`docker-compose.yml`) at the repository root.
+
 | Layer | Language | Responsibility |
 | --- | --- | --- |
-| `DoorbellController` | C++ | State machine, event type, shutdown orchestration |
+| `DoorbellController` | C++ | State machine, event type, brownout latch, telemetry assembly, shutdown orchestration |
 | `controller_logic.hpp` | C++ | Hardware-free decisions the controller uses: shared-deadline retries, button debouncing, session limits, recording budgets, wake classification, and the per-state Wi-Fi/camera power flags |
-| `CameraService` / `CapturedImage` | C++ | RAII ownership of the PSRAM JPEG |
-| `ConnectivityManager` | C++ | Bounded Wi-Fi/upload lifecycle and shutdown guard |
+| `chime_policy.hpp` | C++ | Hardware-free Press 1 camera-overlap attenuation (`9 dB` target vs `12 dB` low-battery/brownout fallback) and telemetry flag logic |
+| `camera_tuning_logic.hpp` | C++ | Hardware-free gateway settings JSON parsing (`frameSizeMode` optional) and NVS format `1`/`2` blob encoding/decoding |
+| `CameraService` / `CapturedImage` | C++ | RAII ownership of the PSRAM JPEG, RTC/NVS tuning cache (`CAM2`), and fast-init/stock-delay retry |
+| `ConnectivityManager` | C++ | Bounded Wi-Fi/upload lifecycle, trigger telemetry forwarding, and shutdown guard |
 | `IntercomService` / `intercom_protocol` | C++ | Signed command validation, fragment assembly, URL policy, and bounded playback |
-| `AudioService` / `chime_player` | C++ / C | Deadline-bound I2S ownership, capture, playback, and fail-safe teardown |
-| `PowerManager` | C++ | Wake classification, stuck-input handling, and deep-sleep entry |
-| `camera_capture` | C | OV5640 configuration and guaranteed frame/driver/power cleanup |
-| `camera_power`, `ov5640_mode_fix`, bring-up modules | C | Auditable hardware sequencing and diagnostics |
+| `AudioService` / `chime_player` | C++ / C | Deadline-bound I2S ownership, capture, playback, runtime overlap attenuation, and fail-safe teardown |
+| `PowerManager` / `wake_stub` | C++ / C | Wake classification, RTC slow-clock wake timestamping, stuck-input handling, and deep-sleep entry |
+| `camera_capture` / `components/esp32-camera` | C | Vendored OV5640 driver (`fast_init` + deferred `esp_camera_start()`), QXGA/XGA capture, and guaranteed frame/driver/power cleanup |
+| `camera_power`, `ov5640_mode_fix`, `battery_monitor`, `wifi_bringup` | C | Auditable hardware sequencing, fast 8-sample ADC read, pre-start static IP + RTC AP cache Wi-Fi bringup, and diagnostics |
 
 There is no inheritance hierarchy, exception path, or RTTI dependency.
 Follow-up turn metadata is bounded heap state and visitor WAV/JPEG payloads use
 PSRAM where available. ESP-IDF errors remain `esp_err_t`. The chime is raw
-16-bit mono 44.1 kHz PCM in `main/assets/doorbell_chime.pcm`, embedded with
-`EMBED_FILES`.
+44.1 kHz 16-bit signed little-endian stereo PCM in
+`main/assets/doorbell_chime.pcm` (deterministically remastered from the original
+asset by `scripts/remaster-chime.py`), embedded with `EMBED_FILES`. Camera tuning
+persists in NVS format `2` (8 bytes, including `frame_size_mode`) while
+decoding legacy format `1` (7 bytes) blobs transparently.
 
 ## Host tests and CI
 
-`controller_logic.hpp` and `intercom_protocol` take time, pin levels, and
-payloads as inputs and include no FreeRTOS or driver headers, so
-`./scripts/test-firmware-guards.sh` compiles them for a PC with warnings as
-errors, using the stub headers in `tests/firmware/host/`, and runs
-`tests/firmware/`. The controller tests cover retry deadlines and backoff,
-button debounce and release detection, session idle and hard limits, recording
-budgets, wake classification, and that no controller state can power the camera
-while Wi-Fi RF is active (PWR-01).
+`controller_logic.hpp`, `intercom_protocol`, `ota_logic.hpp`,
+`camera_tuning_logic.hpp`, and `chime_policy.hpp` take time, pin levels,
+voltages, and payloads as inputs and include no FreeRTOS or ESP-IDF driver
+headers, so `./scripts/test-firmware-guards.sh` compiles them for a PC with
+warnings as errors, using the stub headers in `tests/firmware/host/`, and runs
+`tests/firmware/`. The host suite covers retry deadlines and backoff, button
+debounce and release detection, session idle and hard limits, recording budgets,
+wake classification, `PWR-01` state-flag invariants, OTA decisions, `frameSizeMode`
+and v1/v2 NVS blob compatibility, and `chime_policy` overlap attenuation clamping.
 
 `.github/workflows/ci.yml` runs those tests with GCC and Clang, builds the
 production firmware in the `espressif/idf:v6.0.1` image with
@@ -117,9 +156,17 @@ idf.py -B build-ci -D SDKCONFIG=build-ci/sdkconfig \
   -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;config/firmware/sdkconfig.production.defaults' build
 ```
 
-Both configurations build with ESP-IDF 6.0.1. The production image is about
-1.63 MiB (padded and signed: 1,708,032 bytes) and leaves about 59% of a 4 MiB
-OTA slot free.
+Both configurations build with ESP-IDF 6.0.1. In Firmware v8,
+`config/firmware/sdkconfig.production.defaults` disables `CONFIG_SPIRAM_MEMTEST`
+(skipping the 8 MiB PSRAM read/write test on every deep-sleep wake), selects
+240 MHz CPU (`CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y`), enables `-O2` performance
+optimization (`CONFIG_COMPILER_OPTIMIZATION_PERF=y`), and sets
+`CONFIG_LOG_DEFAULT_LEVEL_WARN=y` (`CONFIG_LOG_DEFAULT_LEVEL=2`) while
+preserving `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`,
+`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y`, RSA app signing, and
+`CONFIG_ESPTOOLPY_FLASHMODE_DIO=y`. For reference, the signed v7 release image
+was 1,708,032 bytes (~1.63 MiB, leaving ~59% of a 4 MiB OTA slot free), and
+v8's remastered chime asset trims ~206 KB of embedded PCM.
 
 ## Over-the-air updates
 
@@ -147,9 +194,19 @@ old phy_init offset does not matter.
   ring are already off by then, because they show only the visitor session.
 - **Rollback:** the bootloader has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. The
   first boot after an install is a software reset, so the controller checks for
-  `ESP_OTA_IMG_PENDING_VERIFY` before anything else. The self-test joins
-  Wi-Fi and needs the gateway to acknowledge an `installed` report. It then
-  marks the image valid, or marks it invalid and reboots into the previous one.
+  `ESP_OTA_IMG_PENDING_VERIFY` before anything else. In Firmware v8,
+  `OtaService::confirm_or_roll_back(CameraService &, ConnectivityManager &)`
+  runs a two-step self-test:
+  1. While Wi-Fi RF is off (`PWR-01`), run a bounded 1-frame capture
+     (`camera.capture(test_image, 4000)`), release `test_image.reset()`, and
+     verify `!camera_power_is_enabled()` (disabling if needed). If capture fails
+     or camera power remains active, it immediately rolls back without enabling
+     Wi-Fi.
+  2. With camera power off, join Wi-Fi and require the gateway to acknowledge an
+     `installed` report (carrying `detail` such as
+     `self_test_passed:cam_fast_<ms>ms` or `self_test_passed:cam_fallback_<ms>ms`),
+     then mark the image valid. On failure or `CONFIG_SMART_DOORBELL_OTA_TEST_FAIL_SELF_TEST`,
+     it marks the image invalid and reboots into the previous one.
   With `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`, a deep-sleep wake
   reloads the last image without consulting otadata, so `sleep()` also refuses
   to sleep on a pending image and rolls back instead. A crash or watchdog reset
@@ -224,24 +281,36 @@ deep-sleep GPIO retention. The host guard tests, all 42 gateway tests, and a
 clean ESP-IDF 6.0.1 production build pass. This revision has not yet been
 flashed or battery-cycle tested; see `firmware-release-checklist.md`.
 
-The production controller also takes a calibrated 16-sample +BATT reading from
-GPIO1 before starting the speaker, camera, or radio. The gateway keeps one
-reading per wake in `battery_readings`, outside the event retention policy, and
-System Health charts it with a coarse, explicitly estimated one-cell Li-ion
-percentage. A charge is inferred when a reading rises at least 150 mV above the
-previous one; drain rate and time left are least-squares estimates over the
-current charge's voltage-derived percentages, not fuel-gauge measurements. The
-gateway sends one ntfy alert per charge when a reading falls below 3.60 V. The
-firmware still has no low-battery cutoff, and charger state and thermistor
-temperature are not reported.
+The production controller takes a calibrated 8-sample +BATT reading (`200 us`
+spacing in Firmware v8; previously 16 samples × 2 ms) from GPIO1 before starting
+the speaker, camera, or radio. The gateway keeps one reading per wake in
+`battery_readings`, outside the event retention policy, and System Health charts
+it with a coarse, explicitly estimated one-cell Li-ion percentage. A charge is
+inferred when a reading rises at least 150 mV above the previous one; drain rate
+and time left are least-squares estimates over the current charge's
+voltage-derived percentages, not fuel-gauge measurements. The gateway sends one
+ntfy alert per charge when a reading falls below 3.60 V. The firmware still has
+no low-battery cutoff, and charger state and thermistor temperature are not
+reported.
 
 The current production flow supersedes the USB-validated trigger-first order:
-the first QXGA frame is captured before Wi-Fi starts, then its owned JPEG is
-uploaded before the controller waits for a held-button recording. Repress
-lifecycle work may remain ordered for persistence, but only the press reserved
-for immediate controller handling can dispatch remote alerts; all others are
-registered with alerts permanently suppressed. Repress local acknowledgements
-remain opportunistic and are never queued behind microphone or homeowner audio.
-This revision is compiler- and gateway-test-verified and still needs
-flashed-board timing validation. EXT0 is re-armed only after session close,
-cleanup, and the existing button-release guard.
+the first frame (QXGA default, or optional gateway-selected `xga-fast`) is
+captured before Wi-Fi starts, then its owned JPEG is uploaded before the
+controller waits for a held-button recording. Repress lifecycle work may remain
+ordered for persistence, but only the press reserved for immediate controller
+handling can dispatch remote alerts; all others are registered with alerts
+permanently suppressed. Repress local acknowledgements remain opportunistic and
+are never queued behind microphone or homeowner audio. EXT0 is re-armed only
+after session close, cleanup, and the existing button-release guard.
+
+**Firmware v8 validation status:** Firmware v8 software behavior is covered by
+the firmware host tests (`./scripts/test-firmware-guards.sh`), gateway tests
+(`./mvnw -B test`, including `PhotoDenoiser` bit-identical parallelization and
+`/trigger` fast-path telemetry), and ESP-IDF v6.0.1 production build/release
+verification. Door-mounted Rev C hardware measurements—including real-world end-to-end latency (`bootToAppMs`,
+`batteryReadMs`, `cameraInitMs`, `cameraCaptureMs`, `wifiConnectMs`,
+`pressToTriggerMs`), fast-init vs stock-delay fallback frequency, hallway chime
+loudness and `-9 dB` overlap stability on battery, negotiated `wifiAuthMode`,
+and OTA v7-to-v8 field installation/self-test confirmation—are **pending
+measurement** until Firmware v8 is deployed and observed on the door-mounted
+hardware.

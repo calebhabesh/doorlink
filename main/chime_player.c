@@ -30,11 +30,14 @@
 #define CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK 0
 #endif
 #ifndef CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB
-#define CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB 12
+#define CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB 9
 #endif
 #ifndef CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_DURATION_MS
 #define CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_DURATION_MS 3000
 #endif
+
+#define CHIME_CAMERA_OVERLAP_MIN_ATTENUATION_DB 9U
+#define CHIME_CAMERA_OVERLAP_MAX_ATTENUATION_DB 24U
 
 static const char *TAG = "chime_player";
 static atomic_bool s_is_playing = false;
@@ -46,7 +49,20 @@ static atomic_bool s_tearing_down = false;
 static atomic_bool s_restart_after_teardown = false;
 static atomic_bool s_low_power_overlap = false;
 static atomic_bool s_output_active = false;
+static atomic_uint s_camera_overlap_attenuation_db =
+    CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB;
 static portMUX_TYPE s_claim_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static unsigned clamp_camera_overlap_attenuation_db(unsigned db)
+{
+    if (db < CHIME_CAMERA_OVERLAP_MIN_ATTENUATION_DB) {
+        return CHIME_CAMERA_OVERLAP_MIN_ATTENUATION_DB;
+    }
+    if (db > CHIME_CAMERA_OVERLAP_MAX_ATTENUATION_DB) {
+        return CHIME_CAMERA_OVERLAP_MAX_ATTENUATION_DB;
+    }
+    return db;
+}
 
 static void release_playback_claim(void)
 {
@@ -498,9 +514,11 @@ static void camera_overlap_ack_task(void *pvParameters)
     const size_t playback_len =
         ((size_t)CHIME_SAMPLE_RATE_HZ *
          CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_DURATION_MS / 1000U) * 4U;
+    const unsigned attenuation_db = clamp_camera_overlap_attenuation_db(
+        atomic_load(&s_camera_overlap_attenuation_db));
     (void)play_claimed_chime(
         0, playback_len,
-        CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB,
+        attenuation_db,
         speaker_output_ramp_ms(), true,
         "quiet camera-overlap doorbell chime");
     vTaskDelete(NULL);
@@ -572,6 +590,12 @@ void chime_player_set_camera_overlap_mode(bool enabled)
     portENTER_CRITICAL(&s_claim_lock);
     atomic_store(&s_camera_overlap_mode, enabled);
     portEXIT_CRITICAL(&s_claim_lock);
+}
+
+void chime_player_set_camera_overlap_attenuation_db(unsigned db)
+{
+    atomic_store(&s_camera_overlap_attenuation_db,
+                 clamp_camera_overlap_attenuation_db(db));
 }
 
 esp_err_t chime_player_wait_until_idle(TickType_t timeout_ticks)

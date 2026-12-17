@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "services/camera_service.hpp"
 #include "services/connectivity_manager.hpp"
 
 namespace doorbell {
@@ -28,11 +29,14 @@ public:
     bool running_image_pending() const;
 
     /**
-     * Self-test for a pending image: it must join Wi-Fi and have the gateway
-     * acknowledge an "installed" report. On success the image is marked valid
-     * and this returns; otherwise the device rolls back and reboots.
+     * Self-test for a pending image: while RF is off, it verifies a 1-frame
+     * camera capture and ensures camera power is disabled; then it joins Wi-Fi
+     * and requires the gateway to acknowledge an "installed" report. On success
+     * the image is marked valid and this returns; otherwise the device rolls
+     * back and reboots.
      */
-    void confirm_or_roll_back(ConnectivityManager &connectivity) const;
+    void confirm_or_roll_back(CameraService &camera,
+                              ConnectivityManager &connectivity) const;
 
     /** Rolls back (reboots) if the running image is still pending. */
     void refuse_sleep_while_pending() const;

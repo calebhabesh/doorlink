@@ -25,6 +25,8 @@ public:
     std::uint16_t height() const { return image_.height; }
     /** The settings this photo was taken with. */
     const camera_photo_settings_t &settings() const { return image_.settings; }
+    /** Capture stage timings and fallback/resolution flags. */
+    const camera_capture_timing_t &timing() const { return image_.timing; }
     bool valid() const { return image_.data != nullptr && image_.size != 0; }
     void reset();
 

@@ -7,8 +7,11 @@
 
 #include "board_pins.h"
 #include "battery_monitor.h"
+#include "chime_player.h"
+#include "chime_policy.hpp"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -16,9 +19,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "chime_player.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "ota_logic.hpp"
 #include "ring_fade.h"
+#include "sdkconfig.h"
 #include "wake_stub.h"
 
 namespace doorbell {
@@ -75,6 +80,87 @@ constexpr bool kPirEventsEnabled = false;
 #ifndef DEVICE_ID
 #define DEVICE_ID "smart-doorbell"
 #endif
+
+constexpr std::uint32_t kBrownoutCacheMagic = 0x42524f31U;  // "BRO1"
+constexpr const char *kAudioNvsNamespace = "audio";
+constexpr const char *kBrownoutNvsKey = "cam_ovl_safe";
+RTC_DATA_ATTR std::uint32_t s_brownout_cache_magic = 0;
+RTC_DATA_ATTR bool s_brownout_latched = false;
+
+esp_err_t init_nvs_with_repair()
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
+        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(kTag, "NVS requires erase (%s); repairing",
+                 esp_err_to_name(err));
+        err = nvs_flash_erase();
+        if (err == ESP_OK) {
+            err = nvs_flash_init();
+        }
+    }
+    return err;
+}
+
+bool resolve_brownout_latch()
+{
+    const bool brownout_reset = (esp_reset_reason() == ESP_RST_BROWNOUT);
+    if (!brownout_reset && s_brownout_cache_magic == kBrownoutCacheMagic) {
+        return s_brownout_latched;
+    }
+
+    const esp_err_t nvs_err = init_nvs_with_repair();
+    if (nvs_err != ESP_OK) {
+        ESP_LOGW(kTag,
+                 "NVS unavailable for brownout latch (%s); defaulting safe=%d",
+                 esp_err_to_name(nvs_err), brownout_reset ? 1 : 0);
+        if (brownout_reset) {
+            s_brownout_latched = true;
+            s_brownout_cache_magic = kBrownoutCacheMagic;
+        }
+        return brownout_reset;
+    }
+
+    bool latched = brownout_reset;
+    if (brownout_reset) {
+        nvs_handle_t handle = 0;
+        esp_err_t err = nvs_open(kAudioNvsNamespace, NVS_READWRITE, &handle);
+        if (err == ESP_OK) {
+            err = nvs_set_u8(handle, kBrownoutNvsKey, 1);
+            if (err == ESP_OK) {
+                err = nvs_commit(handle);
+            }
+            nvs_close(handle);
+        }
+        if (err != ESP_OK) {
+            ESP_LOGW(kTag, "Could not persist brownout latch in NVS: %s",
+                     esp_err_to_name(err));
+        } else {
+            ESP_LOGW(kTag, "Brownout reset detected; latched cam_ovl_safe=1");
+        }
+    } else {
+        nvs_handle_t handle = 0;
+        esp_err_t err = nvs_open(kAudioNvsNamespace, NVS_READONLY, &handle);
+        if (err == ESP_OK) {
+            std::uint8_t value = 0;
+            err = nvs_get_u8(handle, kBrownoutNvsKey, &value);
+            nvs_close(handle);
+            if (err == ESP_OK) {
+                latched = (value != 0);
+            } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+                ESP_LOGW(kTag, "Could not read brownout latch from NVS: %s",
+                         esp_err_to_name(err));
+            }
+        } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+            ESP_LOGW(kTag, "Could not open NVS audio namespace: %s",
+                     esp_err_to_name(err));
+        }
+    }
+
+    s_brownout_latched = latched;
+    s_brownout_cache_magic = kBrownoutCacheMagic;
+    return latched;
+}
 
 void make_event_id(char (&event_id)[33])
 {
@@ -449,7 +535,8 @@ esp_err_t DoorbellController::upload_with_retry(const CapturedImage *image,
 
 esp_err_t DoorbellController::trigger_with_retry(
     const char *event_id, const char *event_type, const char *device_id,
-    const char *firmware_version, bool dispatch_alerts, int timeout_ms)
+    const char *firmware_version, bool dispatch_alerts, int timeout_ms,
+    const doorbell_telemetry_t *telemetry)
 {
     return retry_within_deadline(
         kTriggerRetry, timeout_ms, monotonic_now_us, sleep_ms,
@@ -458,13 +545,14 @@ esp_err_t DoorbellController::trigger_with_retry(
                      attempt, kTriggerRetry.attempts, attempt_timeout_ms);
             return connectivity_.trigger(event_id, event_type, device_id,
                                          firmware_version, dispatch_alerts,
-                                         attempt_timeout_ms);
+                                         attempt_timeout_ms, telemetry);
         });
 }
 
 esp_err_t DoorbellController::handle_early_notify(
     const char *event_id, const char *event_type, const char *firmware_version,
-    bool dispatch_alerts, int remaining_ms)
+    bool dispatch_alerts, int remaining_ms,
+    const doorbell_telemetry_t *telemetry)
 {
     if (remaining_ms <= 0) return ESP_ERR_TIMEOUT;
     const std::int64_t stage_deadline_us =
@@ -472,13 +560,44 @@ esp_err_t DoorbellController::handle_early_notify(
     set_state(DeviceState::EarlyNotify);
     int wifi_timeout = (std::min)(10000, remaining_deadline_ms(stage_deadline_us));
     if (wifi_timeout <= 0) return ESP_ERR_TIMEOUT;
+    const std::int64_t wifi_started_us = esp_timer_get_time();
     esp_err_t err = connectivity_.connect(wifi_timeout);
+    const std::uint32_t wifi_wall_ms = static_cast<std::uint32_t>(
+        (esp_timer_get_time() - wifi_started_us) / 1000LL);
+    doorbell_telemetry_t effective_telemetry{};
+    const doorbell_telemetry_t *telemetry_to_send = telemetry;
     if (err == ESP_OK) {
+        if (telemetry != nullptr) {
+            effective_telemetry = *telemetry;
+            const wifi_connect_telemetry_t conn_telem =
+                connectivity_.last_connect_telemetry();
+            effective_telemetry.has_wifi_connect_ms = true;
+            effective_telemetry.wifi_connect_ms =
+                conn_telem.connect_ms > 0 ? conn_telem.connect_ms : wifi_wall_ms;
+            effective_telemetry.has_telemetry_flags = true;
+            if (conn_telem.cache_hit) {
+                effective_telemetry.telemetry_flags |= (1U << 1);
+            }
+            if (conn_telem.cache_fallback || !conn_telem.cache_hit) {
+                effective_telemetry.telemetry_flags |= (1U << 2);
+            }
+            std::snprintf(effective_telemetry.wifi_auth_mode,
+                          sizeof(effective_telemetry.wifi_auth_mode), "%s",
+                          conn_telem.auth_mode);
+            const std::uint32_t app_elapsed_ms = static_cast<std::uint32_t>(
+                (esp_timer_get_time() - controller_started_us_) / 1000LL);
+            effective_telemetry.has_press_to_trigger_ms = true;
+            effective_telemetry.press_to_trigger_ms =
+                effective_telemetry.has_boot_to_app_ms
+                    ? effective_telemetry.boot_to_app_ms + app_elapsed_ms
+                    : app_elapsed_ms;
+            telemetry_to_send = &effective_telemetry;
+        }
         int trigger_timeout =
             (std::min)(5000, remaining_deadline_ms(stage_deadline_us));
         esp_err_t trigger_err = trigger_with_retry(
             event_id, event_type, DEVICE_ID, firmware_version,
-            dispatch_alerts, trigger_timeout);
+            dispatch_alerts, trigger_timeout, telemetry_to_send);
         if (trigger_err == ESP_OK) {
             session_.early_notified = true;
         } else {
@@ -870,8 +989,27 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
 
     // Capture the photo while the visitor greeting task waits for I2S or records.
     CapturedImage image;
+    const std::int64_t cam_started_us = esp_timer_get_time();
     const esp_err_t capture_err = handle_camera_capture(image, remaining_ms);
+    const std::uint32_t cam_capture_ms = static_cast<std::uint32_t>(
+        (esp_timer_get_time() - cam_started_us) / 1000LL);
     speaker_boundary.release();
+    if (initial_press) {
+        press1_telemetry_.has_camera_capture_ms = true;
+        press1_telemetry_.camera_capture_ms = cam_capture_ms;
+        if (capture_err == ESP_OK && image.valid()) {
+            const camera_capture_timing_t &cam_timing = image.timing();
+            press1_telemetry_.has_camera_init_ms = true;
+            press1_telemetry_.camera_init_ms = cam_timing.init_ms;
+            press1_telemetry_.has_telemetry_flags = true;
+            if (cam_timing.used_stock_fallback) {
+                press1_telemetry_.telemetry_flags |= (1U << 0);
+            }
+            if (cam_timing.binned_xga) {
+                press1_telemetry_.telemetry_flags |= (1U << 5);
+            }
+        }
+    }
     if (capture_err == ESP_OK && image.valid()) {
         ESP_LOGI(kTag,
                  "[MONOTONIC_TIMING] t=%.1f ms | STAGE_COMPLETE: Camera Photo Captured & Copied to PSRAM (SHUTTER CLOSE)",
@@ -891,7 +1029,8 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
         remaining_ms = static_cast<int>(session_.remaining_us(now_us) / 1000LL);
         if (remaining_ms > 0) {
             (void)handle_early_notify(cycle_event_id, event_type,
-                                      firmware_version, true, remaining_ms);
+                                      firmware_version, true, remaining_ms,
+                                      &press1_telemetry_);
             ESP_LOGI(kTag,
                      "[MONOTONIC_TIMING] t=%.1f ms | STAGE_COMPLETE: Initial notification sent after shutter close",
                      static_cast<double>(esp_timer_get_time() -
@@ -1272,7 +1411,15 @@ void DoorbellController::refresh_camera_tuning()
 [[noreturn]] void DoorbellController::run()
 {
     const std::int64_t started_us = esp_timer_get_time();
+    controller_started_us_ = started_us;
+    press1_telemetry_ = doorbell_telemetry_t{};
     wake_stub_install();
+
+    uint32_t boot_to_app_ms = 0;
+    if (wake_stub_consume_boot_to_app_ms(&boot_to_app_ms)) {
+        press1_telemetry_.has_boot_to_app_ms = true;
+        press1_telemetry_.boot_to_app_ms = boot_to_app_ms;
+    }
 
     const esp_err_t safe_err = power_.initialize_safe_state();
     if (safe_err != ESP_OK) {
@@ -1281,11 +1428,13 @@ void DoorbellController::refresh_camera_tuning()
         sleep();
     }
 
+    const bool brownout_latched = resolve_brownout_latch();
+
     // The first boot after an update is a software reset, so it would look
     // like a cold boot and go straight back to sleep. Confirm or reject the
     // new image first; sleep() refuses to sleep on an unconfirmed one.
     if (ota_.running_image_pending()) {
-        ota_.confirm_or_roll_back(connectivity_);
+        ota_.confirm_or_roll_back(camera_, connectivity_);
         sleep();
     }
 
@@ -1305,8 +1454,12 @@ void DoorbellController::refresh_camera_tuning()
     // Read before Wi-Fi, camera, or speaker load so event-to-event telemetry
     // is sampled at a consistent point. Failure is non-fatal and simply omits
     // battery telemetry for this wake cycle.
+    const std::int64_t bat_started_us = esp_timer_get_time();
     battery_measurement_t battery{};
     const esp_err_t battery_err = battery_monitor_read(&battery);
+    press1_telemetry_.has_battery_read_ms = true;
+    press1_telemetry_.battery_read_ms = static_cast<std::uint32_t>(
+        (esp_timer_get_time() - bat_started_us) / 1000LL);
     if (battery_err == ESP_OK) {
         connectivity_.set_battery_millivolts(battery.millivolts);
     } else {
@@ -1322,6 +1475,25 @@ void DoorbellController::refresh_camera_tuning()
             ESP_LOGE(kTag, "GPIO48 fade-in failed: %s",
                      esp_err_to_name(fade_err));
         }
+#ifdef CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB
+        constexpr unsigned kConfiguredOverlapAttenDb =
+            CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB;
+#else
+        constexpr unsigned kConfiguredOverlapAttenDb =
+            chime_policy::kMinOverlapAttenuationDb;
+#endif
+        const chime_policy::OverlapDecision overlap_decision =
+            chime_policy::evaluate_overlap_attenuation(
+                kConfiguredOverlapAttenDb,
+                battery_err == ESP_OK ? battery.millivolts : 0U,
+                brownout_latched);
+        chime_player_set_camera_overlap_attenuation_db(
+            overlap_decision.attenuation_db);
+        press1_telemetry_.has_overlap_atten_db = true;
+        press1_telemetry_.overlap_atten_db = overlap_decision.attenuation_db;
+        press1_telemetry_.has_telemetry_flags = true;
+        press1_telemetry_.telemetry_flags = overlap_decision.telemetry_flags;
+
         // The first photo must not wait for a full-power chime. Arm the bounded
         // overlap profile before claiming I2S so this complete waveform can
         // safely continue through camera startup and capture.

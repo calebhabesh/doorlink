@@ -7,3 +7,15 @@ CONFIG_SMART_DOORBELL_PRODUCTION_APP=y
 # Validate on cold boot/reset, but avoid re-hashing the unchanged application
 # on every deep-sleep event wake.
 CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+
+# Skip the 8 MiB PSRAM read/write test on every deep-sleep wake.
+# CONFIG_SPIRAM_MEMTEST is not set
+
+# Run CPU at 240 MHz with -O2 performance optimization in production.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Skip formatting INFO logs on unplugged USB console while retaining WARN/ERROR.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL=2

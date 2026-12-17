@@ -60,6 +60,14 @@ bool chime_player_camera_overlap_active(void);
 void chime_player_set_camera_overlap_mode(bool enabled);
 
 /**
+ * @brief Set the attenuation (dB) used for camera-overlap chime playback.
+ *
+ * Clamped to [9, 24] dB; defaults to
+ * CONFIG_SMART_DOORBELL_CAMERA_OVERLAP_ACK_ATTENUATION_DB.
+ */
+void chime_player_set_camera_overlap_attenuation_db(unsigned db);
+
+/**
  * @brief Wait until the amplifier has been muted and chime playback released.
  * @return ESP_OK when idle, ESP_ERR_TIMEOUT if timeout_ticks elapsed first.
  */
