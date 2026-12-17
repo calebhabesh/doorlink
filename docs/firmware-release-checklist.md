@@ -51,7 +51,11 @@ are backed up outside git in `build-device-backup/2026-12-01/`.
 
 1. Commit the change and raise `version.txt`. The doorbell installs only a
    higher number, and never the version it last rolled back from.
-2. Deploy the gateway first if the firmware depends on gateway changes.
+2. Deploy the gateway first if the firmware depends on gateway changes. A new
+   or changed update-report `detail` is one: a new image is kept only if the
+   gateway acknowledges its self-test report, so add the exact string to
+   `FirmwareControllerTest` first. Version 8 rolled back on 2026-12-16 because
+   the gateway rejected the colon in its report.
 3. Publish: `./scripts/build-pi-production.sh --firmware-only --deploy`.
 4. Press the doorbell. Updates install at the end of the session when the
    battery reads at least 3.5 V. System Health's Firmware Updates section

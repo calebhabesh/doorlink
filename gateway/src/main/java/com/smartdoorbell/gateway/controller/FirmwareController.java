@@ -32,7 +32,10 @@ public class FirmwareController {
     private static final Logger logger = LoggerFactory.getLogger(FirmwareController.class);
     private static final Set<String> RESULTS = Set.of("installed", "failed", "rolled_back");
     private static final Pattern DEVICE_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
-    private static final Pattern DETAIL = Pattern.compile("[a-z0-9_]{0,64}");
+    // Must accept every detail main/services/ota_service.cpp can send, such as
+    // "self_test_passed:cam_fast_812ms". A new image's self-test needs this
+    // report acknowledged, so rejecting it makes the doorbell roll back.
+    private static final Pattern DETAIL = Pattern.compile("[a-z0-9_:]{0,64}");
     private static final Pattern RUNNING_VERSION = Pattern.compile("[\\x21-\\x7e]{1,31}");
 
     private final FirmwareReleaseService releases;
@@ -79,13 +82,11 @@ public class FirmwareController {
 
     @PostMapping("/report")
     public ResponseEntity<Void> report(@RequestBody UpdateReport report) {
-        if (report == null || report.deviceId() == null
-                || !DEVICE_ID.matcher(report.deviceId()).matches()
-                || report.result() == null || !RESULTS.contains(report.result())
-                || report.runningVersion() == null
-                || !RUNNING_VERSION.matcher(report.runningVersion()).matches()
-                || (report.detail() != null && !DETAIL.matcher(report.detail()).matches())
-                || (report.offeredVersion() != null && report.offeredVersion() < 0)) {
+        String invalid = invalidField(report);
+        if (invalid != null) {
+            logger.warn("Rejected a firmware report with an invalid {}; a doorbell "
+                    + "confirming a new version will roll it back: {}",
+                    invalid, printable(report));
             return ResponseEntity.badRequest().build();
         }
         if ("installed".equals(report.result())) {
@@ -99,5 +100,32 @@ public class FirmwareController {
         telemetry.recordFirmwareReport(report.deviceId(), report.runningVersion(),
                 report.offeredVersion(), report.result(), report.detail());
         return ResponseEntity.noContent().build();
+    }
+
+    /** The first field that fails validation, or null if the report is valid. */
+    private static String invalidField(UpdateReport report) {
+        if (report.deviceId() == null || !DEVICE_ID.matcher(report.deviceId()).matches()) {
+            return "deviceId";
+        }
+        if (report.result() == null || !RESULTS.contains(report.result())) {
+            return "result";
+        }
+        if (report.runningVersion() == null
+                || !RUNNING_VERSION.matcher(report.runningVersion()).matches()) {
+            return "runningVersion";
+        }
+        if (report.detail() != null && !DETAIL.matcher(report.detail()).matches()) {
+            return "detail";
+        }
+        if (report.offeredVersion() != null && report.offeredVersion() < 0) {
+            return "offeredVersion";
+        }
+        return null;
+    }
+
+    /** One bounded line of printable ASCII, so a bad report cannot forge log lines. */
+    private static String printable(UpdateReport report) {
+        String text = report.toString().replaceAll("[^\\x20-\\x7e]", "?");
+        return text.length() <= 300 ? text : text.substring(0, 300) + "...";
     }
 }

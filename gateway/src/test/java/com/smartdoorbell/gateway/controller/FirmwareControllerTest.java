@@ -4,16 +4,22 @@ import com.smartdoorbell.gateway.service.DeviceTelemetryService;
 import com.smartdoorbell.gateway.service.FirmwareReleaseService;
 import com.smartdoorbell.gateway.service.HouseholdAuthService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -31,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = FirmwareController.class, properties = {
         "gateway.api.key=test-api-key"
 })
+@ExtendWith(OutputCaptureExtension.class)
 class FirmwareControllerTest {
     private static final String SHA = "ab".repeat(32);
 
@@ -128,6 +135,38 @@ class FirmwareControllerTest {
                 .andExpect(status().isNoContent());
         verify(telemetry).recordFirmwareReport("front-door", "2", 3, "failed",
                 "verify_failed");
+    }
+
+    /** The formats confirm_or_roll_back() in main/services/ota_service.cpp sends. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "self_test_passed",
+            "self_test_passed:cam_fast_812ms",
+            "self_test_passed:cam_fallback_3950ms",
+            "self_test_passed:cam_fallback_4294967295ms"
+    })
+    void selfTestReportsAreAcknowledgedSoTheImageIsKept(String detail) throws Exception {
+        mockMvc.perform(post("/api/firmware/report")
+                        .header("X-API-Key", "test-api-key")
+                        .contentType("application/json")
+                        .content("""
+                                {"deviceId":"smart-doorbell","runningVersion":"8","offeredVersion":8,
+                                 "result":"installed","detail":"%s"}""".formatted(detail)))
+                .andExpect(status().isNoContent());
+        verify(telemetry).recordFirmwareReport("smart-doorbell", "8", 8, "installed", detail);
+    }
+
+    @Test
+    void aRejectedReportIsLoggedOnOneLineWithTheInvalidField(CapturedOutput output)
+            throws Exception {
+        mockMvc.perform(post("/api/firmware/report")
+                        .header("X-API-Key", "test-api-key")
+                        .contentType("application/json")
+                        .content("""
+                                {"deviceId":"front-door","runningVersion":"2","offeredVersion":3,
+                                 "result":"installed","detail":"bad\\nforged line"}"""))
+                .andExpect(status().isBadRequest());
+        assertThat(output).contains("invalid detail").contains("bad?forged line");
     }
 
     @Test

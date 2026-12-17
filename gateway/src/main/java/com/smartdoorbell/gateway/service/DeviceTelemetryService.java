@@ -58,8 +58,17 @@ public class DeviceTelemetryService {
     public void recordFirmwareCheck(String deviceId, Integer rolledBackVersion) {
         DeviceStatus status = deviceStatusRepository.findById(deviceId)
                 .orElseGet(() -> new DeviceStatus(deviceId));
+        Integer knownRollback = status.getFirmwareRolledBackVersion();
         status.recordFirmwareCheck(LocalDateTime.now(), rolledBackVersion);
         deviceStatusRepository.save(status);
+
+        // An image that fails its self-test usually cannot report why, so this
+        // request from the previous version is the first sign of a rollback.
+        Integer rollback = status.getFirmwareRolledBackVersion();
+        if (rollback != null && !rollback.equals(knownRollback)) {
+            logger.warn("Doorbell {} rolled back firmware {} and will not install it again; "
+                    + "publish a higher version", deviceId, rollback);
+        }
     }
 
     @Transactional
