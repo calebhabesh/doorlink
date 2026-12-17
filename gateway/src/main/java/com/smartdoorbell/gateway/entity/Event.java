@@ -61,6 +61,29 @@ public class Event {
     @Column(name = "sensor_gain_x16")
     private Integer sensorGainX16;
 
+    /*
+     * Per-stage firmware latency and audio/radio telemetry reported on
+     * /api/events/trigger by firmware 8 and later (null for v7 and earlier).
+     */
+    private Integer bootToAppMs;
+
+    private Integer batteryReadMs;
+
+    private Integer cameraInitMs;
+
+    private Integer cameraCaptureMs;
+
+    private Integer wifiConnectMs;
+
+    private Integer pressToTriggerMs;
+
+    @Column(length = 24)
+    private String wifiAuthMode;
+
+    private Integer overlapAttenDb;
+
+    private Integer telemetryFlags;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "visitor_session_id")
     @JsonIgnore
@@ -117,6 +140,15 @@ public class Event {
     public Integer getCameraProfile() { return cameraProfile; }
     public Integer getExposureLines() { return exposureLines; }
     public Integer getSensorGainX16() { return sensorGainX16; }
+    public Integer getBootToAppMs() { return bootToAppMs; }
+    public Integer getBatteryReadMs() { return batteryReadMs; }
+    public Integer getCameraInitMs() { return cameraInitMs; }
+    public Integer getCameraCaptureMs() { return cameraCaptureMs; }
+    public Integer getWifiConnectMs() { return wifiConnectMs; }
+    public Integer getPressToTriggerMs() { return pressToTriggerMs; }
+    public String getWifiAuthMode() { return wifiAuthMode; }
+    public Integer getOverlapAttenDb() { return overlapAttenDb; }
+    public Integer getTelemetryFlags() { return telemetryFlags; }
     public List<IntercomMessage> getIntercomMessages() { return intercomMessages; }
     public VisitorSession getSession() { return session; }
     public Integer getPressNumber() { return pressNumber; }
@@ -137,6 +169,29 @@ public class Event {
         this.cameraProfile = profile;
         this.exposureLines = exposureLines;
         this.sensorGainX16 = sensorGainX16;
+    }
+
+    public boolean hasTriggerTelemetry() {
+        return bootToAppMs != null || batteryReadMs != null || cameraInitMs != null
+                || cameraCaptureMs != null || wifiConnectMs != null
+                || pressToTriggerMs != null || wifiAuthMode != null
+                || overlapAttenDb != null || telemetryFlags != null;
+    }
+
+    public void recordTriggerTelemetry(Integer bootToAppMs, Integer batteryReadMs,
+                                       Integer cameraInitMs, Integer cameraCaptureMs,
+                                       Integer wifiConnectMs, Integer pressToTriggerMs,
+                                       String wifiAuthMode, Integer overlapAttenDb,
+                                       Integer telemetryFlags) {
+        this.bootToAppMs = bootToAppMs;
+        this.batteryReadMs = batteryReadMs;
+        this.cameraInitMs = cameraInitMs;
+        this.cameraCaptureMs = cameraCaptureMs;
+        this.wifiConnectMs = wifiConnectMs;
+        this.pressToTriggerMs = pressToTriggerMs;
+        this.wifiAuthMode = wifiAuthMode;
+        this.overlapAttenDb = overlapAttenDb;
+        this.telemetryFlags = telemetryFlags;
     }
     public void addVisitorRecording(VisitorRecording recording) {
         if (recording != null && visitorRecordings.stream().noneMatch(existing ->

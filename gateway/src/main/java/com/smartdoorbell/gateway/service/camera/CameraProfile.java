@@ -17,9 +17,16 @@ import java.util.Optional;
  *                         beyond the frame length. Caps are whole multiples of
  *                         the 73-line (8.3 ms) 60 Hz flicker step.
  * @param jpegQuality      esp32-camera JPEG quality, lower is better and larger
+ * @param frameSizeMode    0 = QXGA (2048x1536), 1 = XGA (1024x768, 2x2 binned)
  */
 public record CameraProfile(int number, String name, int gainCeilingX16,
-                            int maxExposureLines, int jpegQuality) {
+                            int maxExposureLines, int jpegQuality,
+                            int frameSizeMode) {
+
+    public CameraProfile(int number, String name, int gainCeilingX16,
+                         int maxExposureLines, int jpegQuality) {
+        this(number, name, gainCeilingX16, maxExposureLines, jpegQuality, 0);
+    }
 
     /** What firmware v6 and earlier always used; also v7's built-in fallback. */
     public static final CameraProfile BASELINE =
@@ -30,10 +37,11 @@ public record CameraProfile(int number, String name, int gainCeilingX16,
             new CameraProfile(1, "balanced", 0x40, 584, 10),
             new CameraProfile(2, "fast", 0x60, 438, 10),
             new CameraProfile(3, "sharp", 0x80, 292, 10),
-            new CameraProfile(4, "fast-hq", 0x60, 438, 8));
+            new CameraProfile(4, "fast-hq", 0x60, 438, 8),
+            new CameraProfile(5, "xga-fast", 0x60, 316, 10, 1));
 
-    /** The profiles "rotate" cycles through, one per visit. */
-    public static final List<CameraProfile> ROTATION = ALL.subList(1, ALL.size());
+    /** The profiles "rotate" cycles through, one per visit (excludes xga-fast). */
+    public static final List<CameraProfile> ROTATION = ALL.subList(1, 5);
 
     public static Optional<CameraProfile> byName(String name) {
         return ALL.stream().filter(profile -> profile.name().equals(name)).findFirst();

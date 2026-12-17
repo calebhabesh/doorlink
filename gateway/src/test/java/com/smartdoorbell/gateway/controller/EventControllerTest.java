@@ -16,10 +16,14 @@ import com.smartdoorbell.gateway.entity.VisitorRecording;
 import com.smartdoorbell.gateway.entity.VisitorSession;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -46,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @WebMvcTest(controllers = EventController.class, properties = "gateway.api.key=test-api-key")
+@ExtendWith(OutputCaptureExtension.class)
 public class EventControllerTest {
 
     @Autowired
@@ -418,5 +424,136 @@ public class EventControllerTest {
         assertNull(event.getCameraProfile());
         assertNull(event.getExposureLines());
         assertNull(event.getSensorGainX16());
+    }
+
+    @Test
+    public void testTriggerInvokesFastDispatchBeforeDatabaseReads() throws Exception {
+        String eventId = "0123456789abcdef0123456789abcdef";
+        when(eventAlertService.trigger(eventId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        eventId, true, LocalDateTime.now()));
+
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS"}
+                        """.formatted(eventId))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk());
+
+        InOrder order = inOrder(eventAlertService, visitorSessionRepository, eventRepository);
+        order.verify(eventAlertService).dispatchFastIfNew(eventId, "DOORBELL_PRESS", true);
+        order.verify(visitorSessionRepository).findBySessionId(eventId);
+        order.verify(eventRepository).findByEventId(eventId);
+        order.verify(eventAlertService).trigger(eventId, "DOORBELL_PRESS", true);
+    }
+
+    @Test
+    public void testTriggerPersistsAndLogsValidV8Telemetry(CapturedOutput output) throws Exception {
+        String eventId = "0123456789abcdef0123456789abcdef";
+        when(eventAlertService.trigger(eventId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        eventId, true, LocalDateTime.now()));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS",
+                         "deviceId":"front-door","firmwareVersion":"8",
+                         "bootToAppMs":185,"batteryReadMs":2,
+                         "cameraInitMs":110,"cameraCaptureMs":420,
+                         "wifiConnectMs":480,"pressToTriggerMs":1045,
+                         "wifiAuthMode":" WPA2_PSK ","overlapAttenDb":9,
+                         "telemetryFlags":34}
+                        """.formatted(eventId))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.created").value(true));
+
+        ArgumentCaptor<Event> saved = ArgumentCaptor.forClass(Event.class);
+        verify(eventRepository).save(saved.capture());
+        Event press = saved.getValue();
+        assertEquals(185, press.getBootToAppMs());
+        assertEquals(2, press.getBatteryReadMs());
+        assertEquals(110, press.getCameraInitMs());
+        assertEquals(420, press.getCameraCaptureMs());
+        assertEquals(480, press.getWifiConnectMs());
+        assertEquals(1045, press.getPressToTriggerMs());
+        assertEquals("WPA2_PSK", press.getWifiAuthMode());
+        assertEquals(9, press.getOverlapAttenDb());
+        assertEquals(34, press.getTelemetryFlags());
+        assertTrue(output.getOut().contains(
+                "Trigger telemetry pressId=" + eventId
+                        + " boot=185ms bat=2ms camInit=110ms camTotal=420ms wifi=480ms"
+                        + " pressToTrigger=1045ms auth=WPA2_PSK overlap=9dB flags=0x22"),
+                output.getOut());
+    }
+
+    @Test
+    public void testOutOfRangeTriggerTelemetryIsDroppedNotRejected() throws Exception {
+        String eventId = "0123456789abcdef0123456789abcdef";
+        when(eventAlertService.trigger(eventId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        eventId, true, LocalDateTime.now()));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS",
+                         "bootToAppMs":60001,"batteryReadMs":-1,
+                         "cameraInitMs":15001,"cameraCaptureMs":15001,
+                         "wifiConnectMs":30001,"pressToTriggerMs":-10,
+                         "wifiAuthMode":"bad/mode!","overlapAttenDb":25,
+                         "telemetryFlags":-1}
+                        """.formatted(eventId))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Event> saved = ArgumentCaptor.forClass(Event.class);
+        verify(eventRepository).save(saved.capture());
+        Event press = saved.getValue();
+        assertNull(press.getBootToAppMs());
+        assertNull(press.getBatteryReadMs());
+        assertNull(press.getCameraInitMs());
+        assertNull(press.getCameraCaptureMs());
+        assertNull(press.getWifiConnectMs());
+        assertNull(press.getPressToTriggerMs());
+        assertNull(press.getWifiAuthMode());
+        assertNull(press.getOverlapAttenDb());
+        assertNull(press.getTelemetryFlags());
+    }
+
+    @Test
+    public void testTriggerBackfillsTelemetryOnExistingEventLackingTelemetry() throws Exception {
+        String eventId = "0123456789abcdef0123456789abcdef";
+        Event existing = new Event(eventId, LocalDateTime.now(),
+                "DOORBELL_PRESS", Event.PENDING_IMAGE_KEY, null);
+        when(eventRepository.findByEventId(eventId)).thenReturn(Optional.of(existing));
+        when(eventAlertService.trigger(eventId, "DOORBELL_PRESS", true))
+                .thenReturn(new EventAlertService.TriggerOutcome(
+                        eventId, false, LocalDateTime.now()));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        mockMvc.perform(post("/api/events/trigger")
+                .contentType("application/json")
+                .content("""
+                        {"eventId":"%s","eventType":"DOORBELL_PRESS",
+                         "cameraCaptureMs":390,"wifiAuthMode":"WPA3_PSK",
+                         "overlapAttenDb":12,"telemetryFlags":8}
+                        """.formatted(eventId))
+                .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pressCreated").value(false));
+
+        verify(eventRepository).save(existing);
+        assertEquals(390, existing.getCameraCaptureMs());
+        assertEquals("WPA3_PSK", existing.getWifiAuthMode());
+        assertEquals(12, existing.getOverlapAttenDb());
+        assertEquals(8, existing.getTelemetryFlags());
     }
 }

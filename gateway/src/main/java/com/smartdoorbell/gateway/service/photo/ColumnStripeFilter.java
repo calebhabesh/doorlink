@@ -62,19 +62,17 @@ final class ColumnStripeFilter {
         float[] longKernel = PlaneOps.gaussianKernel(LONG_SIGMA, longRadius);
         float[] shortKernel = PlaneOps.gaussianKernel(SHORT_SIGMA, shortRadius);
 
-        int stripSize = Math.min(STRIP_COLUMNS, width) * height;
-        float[] scaled = new float[stripSize];
-        float[] weight = new float[stripSize];
-        float[] steady = new float[stripSize];
-        float[] residual = new float[stripSize];
-        float[] stripe = new float[stripSize];
-        float[] weighted = new float[stripSize];
-        float[] numerator = new float[STRIP_COLUMNS];
-        float[] denominator = new float[STRIP_COLUMNS];
-
         float[] cleaned = new float[luma.length];
-        for (int x0 = 0; x0 < width; x0 += STRIP_COLUMNS) {
-            int columns = Math.min(STRIP_COLUMNS, width - x0);
+        PhotoWorkerPool.parallelStrips(width, STRIP_COLUMNS, (x0, columns) -> {
+            int stripSize = columns * height;
+            float[] scaled = new float[stripSize];
+            float[] weight = new float[stripSize];
+            float[] steady = new float[stripSize];
+            float[] residual = new float[stripSize];
+            float[] stripe = new float[stripSize];
+            float[] weighted = new float[stripSize];
+            float[] numerator = new float[columns];
+            float[] denominator = new float[columns];
             for (int y = 0; y < height; y++) {
                 for (int c = 0; c < columns; c++) {
                     int i = y * width + x0 + c;
@@ -87,7 +85,7 @@ final class ColumnStripeFilter {
             estimate(scaled, weight, columns, height, longKernel, shortKernel,
                     steady, residual, stripe, weighted, numerator, denominator);
             subtract(luma, sigma, stripe, cleaned, width, x0, columns, height);
-        }
+        });
         return cleaned;
     }
 
@@ -99,20 +97,22 @@ final class ColumnStripeFilter {
     private static boolean[] nearVerticalEdge(float[] luma, float[] sigma, int width,
                                               int height) {
         boolean[] edge = new boolean[luma.length];
-        double[] prefix = new double[width + 1];
-        for (int y = 0; y < height; y++) {
-            int row = y * width;
-            for (int x = 0; x < width; x++) {
-                prefix[x + 1] = prefix[x] + luma[row + x];
+        PhotoWorkerPool.parallelRows(width, height, (startY, endY) -> {
+            double[] prefix = new double[width + 1];
+            for (int y = startY; y < endY; y++) {
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    prefix[x + 1] = prefix[x] + luma[row + x];
+                }
+                for (int x = 1; x < width - 1; x++) {
+                    int leftFrom = Math.max(0, x - MEDIAN_RADIUS);
+                    int rightTo = Math.min(width, x + 1 + MEDIAN_RADIUS);
+                    double left = (prefix[x] - prefix[leftFrom]) / (x - leftFrom);
+                    double right = (prefix[rightTo] - prefix[x + 1]) / (rightTo - x - 1);
+                    edge[row + x] = Math.abs(right - left) > EDGE_LEVELS * sigma[row + x];
+                }
             }
-            for (int x = 1; x < width - 1; x++) {
-                int leftFrom = Math.max(0, x - MEDIAN_RADIUS);
-                int rightTo = Math.min(width, x + 1 + MEDIAN_RADIUS);
-                double left = (prefix[x] - prefix[leftFrom]) / (x - leftFrom);
-                double right = (prefix[rightTo] - prefix[x + 1]) / (rightTo - x - 1);
-                edge[row + x] = Math.abs(right - left) > EDGE_LEVELS * sigma[row + x];
-            }
-        }
+        });
         return edge;
     }
 

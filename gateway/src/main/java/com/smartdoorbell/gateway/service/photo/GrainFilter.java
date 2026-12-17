@@ -96,25 +96,25 @@ final class GrainFilter {
         int paddedWidth = width + 2 * pad;
         int paddedHeight = height + 2 * pad;
         int[] padded = new int[paddedWidth * paddedHeight];
-        for (int y = 0; y < paddedHeight; y++) {
-            int source = PlaneOps.reflect101(y - pad, height) * width;
-            for (int x = 0; x < paddedWidth; x++) {
-                padded[y * paddedWidth + x] = PlaneOps.level(luma[source + PlaneOps.reflect101(x - pad, width)]);
+        PhotoWorkerPool.parallelRows(paddedWidth, paddedHeight, (startY, endY) -> {
+            for (int y = startY; y < endY; y++) {
+                int source = PlaneOps.reflect101(y - pad, height) * width;
+                for (int x = 0; x < paddedWidth; x++) {
+                    padded[y * paddedWidth + x] = PlaneOps.level(luma[source + PlaneOps.reflect101(x - pad, width)]);
+                }
             }
-        }
+        });
 
         float[] out = new float[luma.length];
         int patchRows = 2 * PATCH_RADIUS + 1;
-        int[] squares = new int[width + 2 * PATCH_RADIUS];
-        int[] rowSums = new int[(STRIP_ROWS + 2 * PATCH_RADIUS) * width];
-        int[] patchSums = new int[width];
-        float[] weightSum = new float[STRIP_ROWS * width];
-        float[] valueSum = new float[STRIP_ROWS * width];
+        int squaresLen = width + 2 * PATCH_RADIUS;
 
-        for (int y0 = 0; y0 < height; y0 += STRIP_ROWS) {
-            int rows = Math.min(STRIP_ROWS, height - y0);
-            Arrays.fill(weightSum, 0f);
-            Arrays.fill(valueSum, 0f);
+        PhotoWorkerPool.parallelStrips(height, STRIP_ROWS, (y0, rows) -> {
+            int[] squares = new int[squaresLen];
+            int[] rowSums = new int[(rows + 2 * PATCH_RADIUS) * width];
+            int[] patchSums = new int[width];
+            float[] weightSum = new float[rows * width];
+            float[] valueSum = new float[rows * width];
             for (int dy = -SEARCH_RADIUS; dy <= SEARCH_RADIUS; dy++) {
                 for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
                     // Squared differences summed along each row of the patch.
@@ -170,7 +170,7 @@ final class GrainFilter {
                     out[(y0 + r) * width + x] = valueSum[i] / weightSum[i];
                 }
             }
-        }
+        });
         return out;
     }
 

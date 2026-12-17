@@ -12,7 +12,7 @@ WorkingDirectory=/home/ethioprince/dev/smart-doorbell/.pi-production/gateway/cur
 EnvironmentFile=-/home/ethioprince/dev/smart-doorbell/.env
 Environment=SPRING_PROFILES_ACTIVE=prod
 # Run the portable JAR built and deployed from the Arch development machine.
-ExecStart=/usr/bin/java -Xms64m -Xmx512m -XX:ActiveProcessorCount=2 -Djava.security.egd=file:/dev/urandom -jar /home/ethioprince/dev/smart-doorbell/.pi-production/gateway/current/gateway.jar
+ExecStart=/usr/bin/java -Xms64m -Xmx512m -XX:ActiveProcessorCount=3 -Djava.security.egd=file:/dev/urandom -jar /home/ethioprince/dev/smart-doorbell/.pi-production/gateway/current/gateway.jar
 Restart=on-failure
 RestartSec=10
 SuccessExitStatus=143

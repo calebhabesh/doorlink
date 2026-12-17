@@ -3,6 +3,7 @@ package com.smartdoorbell.gateway.service.photo;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
+import java.util.concurrent.Future;
 
 /**
  * Cleans a doorbell photo: removes the camera's column stripes, then its
@@ -64,8 +65,22 @@ public final class PhotoDenoiser {
         GrainFilter.Despeckled despeckled = GrainFilter.despeckle(destriped, width, height);
         float[] smoothLuma = GrainFilter.smoothBrightness(despeckled.luma(), width, height,
                 despeckled.noise());
-        float[] smoothRed = GrainFilter.smoothColour(red, width, height);
-        float[] smoothBlue = GrainFilter.smoothColour(blue, width, height);
+        float[] smoothRed;
+        float[] smoothBlue;
+        if (PhotoWorkerPool.shouldRunInline()) {
+            smoothRed = GrainFilter.smoothColour(red, width, height);
+            smoothBlue = GrainFilter.smoothColour(blue, width, height);
+        } else {
+            Future<float[]> redFuture = PhotoWorkerPool.submit(
+                    () -> GrainFilter.smoothColour(red, width, height));
+            try {
+                smoothBlue = GrainFilter.smoothColour(blue, width, height);
+                smoothRed = PhotoWorkerPool.await(redFuture);
+            } catch (Throwable t) {
+                redFuture.cancel(true);
+                throw t;
+            }
+        }
 
         BufferedImage cleaned = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
         byte[] cleanedPixels = ((DataBufferByte) cleaned.getRaster().getDataBuffer()).getData();

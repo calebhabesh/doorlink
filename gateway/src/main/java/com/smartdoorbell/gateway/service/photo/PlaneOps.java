@@ -47,62 +47,66 @@ final class PlaneOps {
      */
     static float[] horizontalMedian(float[] plane, int width, int height, int radius) {
         float[] out = new float[plane.length];
-        int[] histogram = new int[256];
         int target = radius;
-        for (int y = 0; y < height; y++) {
-            int row = y * width;
-            Arrays.fill(histogram, 0);
-            for (int k = -radius; k <= radius; k++) {
-                histogram[level(plane[row + reflect(k, width)])]++;
+        PhotoWorkerPool.parallelRows(width, height, (startY, endY) -> {
+            int[] histogram = new int[256];
+            for (int y = startY; y < endY; y++) {
+                int row = y * width;
+                Arrays.fill(histogram, 0);
+                for (int k = -radius; k <= radius; k++) {
+                    histogram[level(plane[row + reflect(k, width)])]++;
+                }
+                int median = 0;
+                int below = 0;
+                for (int x = 0; x < width; x++) {
+                    if (x > 0) {
+                        int added = level(plane[row + reflect(x + radius, width)]);
+                        int removed = level(plane[row + reflect(x - radius - 1, width)]);
+                        histogram[added]++;
+                        if (added < median) below++;
+                        histogram[removed]--;
+                        if (removed < median) below--;
+                    }
+                    while (below > target) {
+                        median--;
+                        below -= histogram[median];
+                    }
+                    while (below + histogram[median] <= target) {
+                        below += histogram[median];
+                        median++;
+                    }
+                    out[row + x] = median;
+                }
             }
-            int median = 0;
-            int below = 0;
-            for (int x = 0; x < width; x++) {
-                if (x > 0) {
-                    int added = level(plane[row + reflect(x + radius, width)]);
-                    int removed = level(plane[row + reflect(x - radius - 1, width)]);
-                    histogram[added]++;
-                    if (added < median) below++;
-                    histogram[removed]--;
-                    if (removed < median) below--;
-                }
-                while (below > target) {
-                    median--;
-                    below -= histogram[median];
-                }
-                while (below + histogram[median] <= target) {
-                    below += histogram[median];
-                    median++;
-                }
-                out[row + x] = median;
-            }
-        }
+        });
         return out;
     }
 
     /** The median of each pixel's 3x3 neighbourhood, mirrored at the edges. */
     static float[] median3x3(float[] plane, int width, int height) {
         float[] out = new float[plane.length];
-        float[] v = new float[9];
-        for (int y = 0; y < height; y++) {
-            int up = reflect(y - 1, height) * width;
-            int mid = y * width;
-            int down = reflect(y + 1, height) * width;
-            for (int x = 0; x < width; x++) {
-                int left = reflect(x - 1, width);
-                int right = reflect(x + 1, width);
-                v[0] = plane[up + left];
-                v[1] = plane[up + x];
-                v[2] = plane[up + right];
-                v[3] = plane[mid + left];
-                v[4] = plane[mid + x];
-                v[5] = plane[mid + right];
-                v[6] = plane[down + left];
-                v[7] = plane[down + x];
-                v[8] = plane[down + right];
-                out[mid + x] = medianOf9(v);
+        PhotoWorkerPool.parallelRows(width, height, (startY, endY) -> {
+            float[] v = new float[9];
+            for (int y = startY; y < endY; y++) {
+                int up = reflect(y - 1, height) * width;
+                int mid = y * width;
+                int down = reflect(y + 1, height) * width;
+                for (int x = 0; x < width; x++) {
+                    int left = reflect(x - 1, width);
+                    int right = reflect(x + 1, width);
+                    v[0] = plane[up + left];
+                    v[1] = plane[up + x];
+                    v[2] = plane[up + right];
+                    v[3] = plane[mid + left];
+                    v[4] = plane[mid + x];
+                    v[5] = plane[mid + right];
+                    v[6] = plane[down + left];
+                    v[7] = plane[down + x];
+                    v[8] = plane[down + right];
+                    out[mid + x] = medianOf9(v);
+                }
             }
-        }
+        });
         return out;
     }
 
@@ -213,29 +217,33 @@ final class PlaneOps {
     static float[] gaussianBlur(float[] plane, int width, int height, double sigma, int radius) {
         float[] kernel = gaussianKernel(sigma, radius);
         float[] across = new float[plane.length];
-        for (int y = 0; y < height; y++) {
-            int row = y * width;
-            for (int x = 0; x < width; x++) {
-                float sum = 0;
-                for (int k = -radius; k <= radius; k++) {
-                    sum += kernel[k + radius] * plane[row + reflect101(x + k, width)];
-                }
-                across[row + x] = sum;
-            }
-        }
-        float[] out = new float[plane.length];
-        float[] sums = new float[width];
-        for (int y = 0; y < height; y++) {
-            Arrays.fill(sums, 0f);
-            for (int k = -radius; k <= radius; k++) {
-                float weight = kernel[k + radius];
-                int source = reflect101(y + k, height) * width;
+        PhotoWorkerPool.parallelRows(width, height, (startY, endY) -> {
+            for (int y = startY; y < endY; y++) {
+                int row = y * width;
                 for (int x = 0; x < width; x++) {
-                    sums[x] += weight * across[source + x];
+                    float sum = 0;
+                    for (int k = -radius; k <= radius; k++) {
+                        sum += kernel[k + radius] * plane[row + reflect101(x + k, width)];
+                    }
+                    across[row + x] = sum;
                 }
             }
-            System.arraycopy(sums, 0, out, y * width, width);
-        }
+        });
+        float[] out = new float[plane.length];
+        PhotoWorkerPool.parallelRows(width, height, (startY, endY) -> {
+            float[] sums = new float[width];
+            for (int y = startY; y < endY; y++) {
+                Arrays.fill(sums, 0f);
+                for (int k = -radius; k <= radius; k++) {
+                    float weight = kernel[k + radius];
+                    int source = reflect101(y + k, height) * width;
+                    for (int x = 0; x < width; x++) {
+                        sums[x] += weight * across[source + x];
+                    }
+                }
+                System.arraycopy(sums, 0, out, y * width, width);
+            }
+        });
         return out;
     }
 }

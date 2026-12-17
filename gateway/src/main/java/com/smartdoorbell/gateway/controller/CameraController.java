@@ -49,6 +49,7 @@ public class CameraController {
         body.put("gainCeiling", profile.gainCeilingX16());
         body.put("maxExposureLines", profile.maxExposureLines());
         body.put("jpegQuality", profile.jpegQuality());
+        body.put("frameSizeMode", profile.frameSizeMode());
         return body;
     }
 

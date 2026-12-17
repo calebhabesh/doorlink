@@ -53,8 +53,35 @@ class CameraControllerTest {
                         .header("X-API-Key", "test-api-key"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"profile\":2,\"name\":\"fast\","
-                        + "\"gainCeiling\":96,\"maxExposureLines\":438,\"jpegQuality\":10}",
+                        + "\"gainCeiling\":96,\"maxExposureLines\":438,"
+                        + "\"jpegQuality\":10,\"frameSizeMode\":0}",
                         true));
+    }
+
+    @Test
+    void xgaFastProfileEmitsFrameSizeModeOneAndCanBeSelected() throws Exception {
+        when(tuning.offerForNextVisit()).thenReturn(CameraProfile.byName("xga-fast").orElseThrow());
+        when(tuning.select("xga-fast")).thenReturn(Optional.of(
+                new CameraTuningService.Status("xga-fast", 5, null, null,
+                        CameraProfile.ALL)));
+
+        mockMvc.perform(get("/api/camera/settings")
+                        .param("deviceId", "front-door")
+                        .param("running", "8")
+                        .header("X-API-Key", "test-api-key"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"profile\":5,\"name\":\"xga-fast\","
+                        + "\"gainCeiling\":96,\"maxExposureLines\":316,"
+                        + "\"jpegQuality\":10,\"frameSizeMode\":1}",
+                        true));
+
+        mockMvc.perform(put("/api/camera/profile")
+                        .header("X-API-Key", "test-api-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"profile\":\"xga-fast\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.selection").value("xga-fast"))
+                .andExpect(jsonPath("$.profiles.length()").value(6));
     }
 
     @Test
@@ -69,7 +96,7 @@ class CameraControllerTest {
                         .content("{\"profile\":\"rotate\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.selection").value("rotate"))
-                .andExpect(jsonPath("$.profiles.length()").value(5));
+                .andExpect(jsonPath("$.profiles.length()").value(6));
     }
 
     @Test

@@ -89,6 +89,20 @@ class CameraTuningServiceTest {
                     || (profile.maxExposureLines() >= 73 && profile.maxExposureLines() <= 1964),
                     profile.name());
             assertTrue(profile.jpegQuality() >= 6 && profile.jpegQuality() <= 20, profile.name());
+            assertTrue(profile.frameSizeMode() == 0 || profile.frameSizeMode() == 1,
+                    profile.name());
         }
+    }
+
+    @Test
+    void xgaFastCanBeSelectedExplicitlyAndIsExcludedFromRotation() {
+        assertEquals(List.of(1, 2, 3, 4),
+                CameraProfile.ROTATION.stream().map(CameraProfile::number).toList());
+        assertTrue(service.select("xga-fast").isPresent());
+
+        CameraProfile offered = service.offerForNextVisit();
+        assertEquals(5, offered.number());
+        assertEquals("xga-fast", offered.name());
+        assertEquals(1, offered.frameSizeMode());
     }
 }

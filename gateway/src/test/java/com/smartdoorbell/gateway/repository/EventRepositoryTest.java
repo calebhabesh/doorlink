@@ -180,4 +180,25 @@ public class EventRepositoryTest {
         assertTrue(recordingRepository.findByRecordingId(
                 second.getEventId() + "-visitor").isPresent());
     }
+
+    @Test
+    public void testSaveEventWithTriggerTelemetry() {
+        Event press = new Event("telemetry-press-1", LocalDateTime.now(),
+                "DOORBELL_PRESS", Event.PENDING_IMAGE_KEY, null);
+        press.recordTriggerTelemetry(180, 2, 105, 415, 475, 1020,
+                "WPA2_WPA3_PSK", 9, 34);
+        Event saved = eventRepository.saveAndFlush(press);
+        entityManager.clear();
+
+        Event reloaded = eventRepository.findById(saved.getId()).orElseThrow();
+        assertEquals(180, reloaded.getBootToAppMs());
+        assertEquals(2, reloaded.getBatteryReadMs());
+        assertEquals(105, reloaded.getCameraInitMs());
+        assertEquals(415, reloaded.getCameraCaptureMs());
+        assertEquals(475, reloaded.getWifiConnectMs());
+        assertEquals(1020, reloaded.getPressToTriggerMs());
+        assertEquals("WPA2_WPA3_PSK", reloaded.getWifiAuthMode());
+        assertEquals(9, reloaded.getOverlapAttenDb());
+        assertEquals(34, reloaded.getTelemetryFlags());
+    }
 }

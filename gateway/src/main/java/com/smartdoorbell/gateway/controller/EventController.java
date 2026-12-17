@@ -18,6 +18,8 @@ import com.smartdoorbell.gateway.service.photo.PhotoCleanedEvent;
 import com.smartdoorbell.gateway.service.photo.PhotoCleanupService;
 import com.smartdoorbell.gateway.service.voice.VoiceCleanedEvent;
 import com.smartdoorbell.gateway.service.voice.VoiceCleanupService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -50,6 +52,7 @@ import jakarta.servlet.http.HttpServletRequest;
 @RequestMapping("/api/events")
 public class EventController {
 
+    private static final Logger logger = LoggerFactory.getLogger(EventController.class);
     private final MinioService minioService;
     private final EventRepository eventRepository;
     private final VisitorSessionRepository sessionRepository;
@@ -76,6 +79,8 @@ public class EventController {
             Pattern.compile("^(.+)-(\\d+)$");
     private static final Pattern RECORDING_ID_PATTERN =
             Pattern.compile("[A-Za-z0-9_-]{8,96}");
+    private static final Pattern WIFI_AUTH_MODE_PATTERN =
+            Pattern.compile("[A-Za-z0-9_]{1,24}");
     private static final Set<String> TRIGGER_EVENT_TYPES =
             Set.of("DOORBELL_PRESS", "DOORBELL_REPRESS", "PIR_MOTION");
 
@@ -264,20 +269,51 @@ public class EventController {
             return ResponseEntity.badRequest().body("Invalid eventType");
         }
 
-        LocalDateTime now = LocalDateTime.now();
         String sessionId = sessionId(request.sessionId(), eventId);
         if (!EVENT_ID_PATTERN.matcher(sessionId).matches()) {
             return ResponseEntity.badRequest().body("Invalid sessionId");
         }
+        boolean dispatchAlerts = request.dispatchAlerts() == null || request.dispatchAlerts();
+        eventAlertService.dispatchFastIfNew(eventId, eventType, dispatchAlerts);
+
+        Integer bootToAppMs = inRange(request.bootToAppMs(), 0, 60000);
+        Integer batteryReadMs = inRange(request.batteryReadMs(), 0, 10000);
+        Integer cameraInitMs = inRange(request.cameraInitMs(), 0, 15000);
+        Integer cameraCaptureMs = inRange(request.cameraCaptureMs(), 0, 15000);
+        Integer wifiConnectMs = inRange(request.wifiConnectMs(), 0, 30000);
+        Integer pressToTriggerMs = inRange(request.pressToTriggerMs(), 0, 60000);
+        String wifiAuthMode = sanitizeWifiAuthMode(request.wifiAuthMode());
+        Integer overlapAttenDb = inRange(request.overlapAttenDb(), 0, 24);
+        Integer telemetryFlags = request.telemetryFlags() != null && request.telemetryFlags() >= 0
+                ? request.telemetryFlags() : null;
+        boolean hasTelemetry = bootToAppMs != null || batteryReadMs != null
+                || cameraInitMs != null || cameraCaptureMs != null
+                || wifiConnectMs != null || pressToTriggerMs != null
+                || wifiAuthMode != null || overlapAttenDb != null
+                || telemetryFlags != null;
+
+        LocalDateTime now = LocalDateTime.now();
         VisitorSession session = getOrCreateSession(sessionId, now);
         int pressNumber = pressNumber(request.pressNumber(), eventId);
-        boolean newPress = eventRepository.findByEventId(eventId).isEmpty();
+        var existingPress = eventRepository.findByEventId(eventId);
+        boolean newPress = existingPress.isEmpty();
         if (newPress) {
             Event press = new Event(eventId, now, eventType,
                     Event.PENDING_IMAGE_KEY, null);
             press.assignToSession(session, pressNumber);
             press.markTriggered();
+            if (hasTelemetry) {
+                press.recordTriggerTelemetry(bootToAppMs, batteryReadMs, cameraInitMs,
+                        cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
+                        wifiAuthMode, overlapAttenDb, telemetryFlags);
+            }
             eventRepository.save(press);
+        } else if (hasTelemetry && !existingPress.get().hasTriggerTelemetry()) {
+            Event existing = existingPress.get();
+            existing.recordTriggerTelemetry(bootToAppMs, batteryReadMs, cameraInitMs,
+                    cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
+                    wifiAuthMode, overlapAttenDb, telemetryFlags);
+            eventRepository.save(existing);
         }
         session.touch(now);
         if (validSessionEnd(request.sessionEndsInMs())) {
@@ -286,12 +322,19 @@ public class EventController {
         sessionRepository.save(session);
 
         EventAlertService.TriggerOutcome outcome =
-                eventAlertService.trigger(eventId, eventType,
-                        request.dispatchAlerts() == null || request.dispatchAlerts());
+                eventAlertService.trigger(eventId, eventType, dispatchAlerts);
         deviceTelemetryService.record(request.deviceId(),
                 request.firmwareVersion(), eventType, eventId, sessionId,
                 sanitizeRssi(request.wifiRssiDbm()),
                 sanitizeBatteryMillivolts(request.batteryMillivolts()));
+        if (hasTelemetry) {
+            logger.info(
+                    "Trigger telemetry pressId={} boot={}ms bat={}ms camInit={}ms camTotal={}ms wifi={}ms pressToTrigger={}ms auth={} overlap={}dB flags=0x{}",
+                    eventId, bootToAppMs, batteryReadMs, cameraInitMs,
+                    cameraCaptureMs, wifiConnectMs, pressToTriggerMs,
+                    wifiAuthMode, overlapAttenDb,
+                    telemetryFlags != null ? Integer.toHexString(telemetryFlags) : null);
+        }
         broadcastSession(newPress && pressNumber == 1 ? "session-started" : "press-started",
                 session);
         return ResponseEntity.ok(new TriggerResponse(eventId, sessionId,
@@ -385,11 +428,35 @@ public class EventController {
                 batteryMillivolts <= 5000 ? batteryMillivolts : null;
     }
 
+    private static String sanitizeWifiAuthMode(String wifiAuthMode) {
+        String normalized = normalize(wifiAuthMode);
+        if (normalized == null || !WIFI_AUTH_MODE_PATTERN.matcher(normalized).matches()) {
+            return null;
+        }
+        return normalized;
+    }
+
     public record TriggerRequest(String eventId, String sessionId, String pressId,
                                  Integer pressNumber, String eventType,
                                  String deviceId, String firmwareVersion,
                                  Integer wifiRssiDbm, Integer batteryMillivolts,
-                                 Boolean dispatchAlerts, Integer sessionEndsInMs) {}
+                                 Boolean dispatchAlerts, Integer sessionEndsInMs,
+                                 Integer bootToAppMs, Integer batteryReadMs,
+                                 Integer cameraInitMs, Integer cameraCaptureMs,
+                                 Integer wifiConnectMs, Integer pressToTriggerMs,
+                                 String wifiAuthMode, Integer overlapAttenDb,
+                                 Integer telemetryFlags) {
+        public TriggerRequest(String eventId, String sessionId, String pressId,
+                              Integer pressNumber, String eventType,
+                              String deviceId, String firmwareVersion,
+                              Integer wifiRssiDbm, Integer batteryMillivolts,
+                              Boolean dispatchAlerts, Integer sessionEndsInMs) {
+            this(eventId, sessionId, pressId, pressNumber, eventType,
+                    deviceId, firmwareVersion, wifiRssiDbm, batteryMillivolts,
+                    dispatchAlerts, sessionEndsInMs,
+                    null, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record TriggerResponse(String pressId, String sessionId,
                                   boolean pressCreated, boolean created,

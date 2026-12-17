@@ -9,4 +9,6 @@ import java.util.List;
 public interface EventTriggerReceiptRepository extends JpaRepository<EventTriggerReceipt, String> {
     List<EventTriggerReceipt> findByEventTypeAndTriggeredAtAfter(String eventType,
                                                                  LocalDateTime cutoff);
+
+    List<EventTriggerReceipt> findTop100ByOrderByTriggeredAtDesc();
 }
