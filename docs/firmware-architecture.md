@@ -357,6 +357,11 @@ battery voltage, and measured hallway chime loudness are still **pending
 measurement**. Version 7 recorded no timings, so there is no measured
 before-and-after comparison.
 
-Version 11 changes only when the button ring turns off. The host tests do not
-cover the ring, so its pulse on the door-mounted board is **pending
-confirmation**.
+Version 11 changes only when the button ring turns off. It installed over the
+air the same evening and passed its self-test (2,192 ms, gains
+`0541/0400/0728`). The host tests do not cover the ring; its pulse was confirmed
+by eye on the door-mounted board. Its first press took 4,763 ms to trigger
+because the cached Wi-Fi reconnect missed again (`wifiConnectMs` 2,503). Across
+the seven timed presses on versions 9 to 11 it missed twice, adding about 2 s
+each time. The cause is unknown: the firmware does not report the disconnect
+reason.
