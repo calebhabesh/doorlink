@@ -1002,8 +1002,14 @@ void DoorbellController::execute_alert_cycle(const char *event_type,
             press1_telemetry_.has_camera_init_ms = true;
             press1_telemetry_.camera_init_ms = cam_timing.init_ms;
             press1_telemetry_.has_telemetry_flags = true;
-            if (cam_timing.used_stock_fallback) {
+            if (cam_timing.retried) {
                 press1_telemetry_.telemetry_flags |= (1U << 0);
+            }
+            if (cam_timing.awb_extra_frames > 0) {
+                press1_telemetry_.telemetry_flags |= (1U << 6);
+            }
+            if (!cam_timing.awb_settled) {
+                press1_telemetry_.telemetry_flags |= (1U << 7);
             }
             if (cam_timing.binned_xga) {
                 press1_telemetry_.telemetry_flags |= (1U << 5);

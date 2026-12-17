@@ -405,14 +405,9 @@ void OtaService::confirm_or_roll_back(CameraService &camera,
     }
 
     char detail[64];
-    const int detail_len = std::snprintf(
-        detail, sizeof(detail), "self_test_passed:%s_%" PRIu32 "ms",
-        cam_timing.used_stock_fallback ? "cam_fallback" : "cam_fast",
-        cam_timing.total_ms);
-    const char *report_detail =
-        (detail_len > 0 && static_cast<std::size_t>(detail_len) < sizeof(detail))
-            ? detail
-            : "self_test_passed";
+    const char *report_detail = ota::self_test_detail(
+        detail, cam_timing.retried, cam_timing.total_ms, cam_timing.awb.red,
+        cam_timing.awb.green, cam_timing.awb.blue);
 
     // Step 2 (Camera off): join Wi-Fi and require gateway acknowledgement.
     bool acknowledged = false;

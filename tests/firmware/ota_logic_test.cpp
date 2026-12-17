@@ -206,6 +206,21 @@ void test_firmware_urls_come_from_the_events_url()
            "a result that exactly fits is accepted");
 }
 
+void test_self_test_detail_is_what_the_gateway_accepts()
+{
+    char detail[64];
+    expect(std::strcmp(self_test_detail(detail, false, 1820, 0x0563, 0x0400, 0x0699),
+                       "self_test_passed:cam_1820ms:awb_0563_0400_0699") == 0,
+           "the detail matches the string FirmwareControllerTest posts");
+    const std::string longest =
+        self_test_detail(detail, true, 4294967295U, 0xffff, 0xffff, 0xffff);
+    expect(longest == "self_test_passed:cam_retry_4294967295ms:awb_ffff_ffff_ffff",
+           "the longest detail is not cut off");
+    expect(longest.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_:") ==
+               std::string::npos,
+           "the detail uses only characters the gateway accepts");
+}
+
 }  // namespace
 
 int main()
@@ -216,6 +231,7 @@ int main()
     test_update_decisions();
     test_image_version_reads_the_app_description();
     test_firmware_urls_come_from_the_events_url();
+    test_self_test_detail_is_what_the_gateway_accepts();
     std::cout << "ota logic: " << g_checks << " checks passed\n";
     return 0;
 }

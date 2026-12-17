@@ -33,8 +33,8 @@ public class FirmwareController {
     private static final Set<String> RESULTS = Set.of("installed", "failed", "rolled_back");
     private static final Pattern DEVICE_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     // Must accept every detail main/services/ota_service.cpp can send, such as
-    // "self_test_passed:cam_fast_812ms". A new image's self-test needs this
-    // report acknowledged, so rejecting it makes the doorbell roll back.
+    // "self_test_passed:cam_1820ms:awb_0563_0400_0699". A new image's self-test
+    // needs this report acknowledged, so rejecting it makes the doorbell roll back.
     private static final Pattern DETAIL = Pattern.compile("[a-z0-9_:]{0,64}");
     private static final Pattern RUNNING_VERSION = Pattern.compile("[\\x21-\\x7e]{1,31}");
 

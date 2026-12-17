@@ -87,10 +87,11 @@ esp_err_t CameraService::capture(CapturedImage &image, int timeout_ms) const
     const std::int64_t deadline_us =
         started_us + static_cast<std::int64_t>(timeout_ms) * 1000LL;
 
-    const int attempt1_budget_ms =
-        timeout_ms > 2400 ? timeout_ms / 2 : timeout_ms;
-    esp_err_t err = camera_capture_qxga_owned_with_mode(
-        &image.image_, &tuning, attempt1_budget_ms, true);
+    // Startup and one frame take about 1.8 s of the usual 4 s, so the first
+    // attempt gets all of it. A camera that fails to start fails early enough
+    // to leave time for the second.
+    esp_err_t err =
+        camera_capture_qxga_owned_tuned(&image.image_, &tuning, timeout_ms);
     if (err == ESP_OK) {
         return ESP_OK;
     }
@@ -98,14 +99,13 @@ esp_err_t CameraService::capture(CapturedImage &image, int timeout_ms) const
     const int remaining_ms =
         static_cast<int>((deadline_us - esp_timer_get_time()) / 1000LL);
     if (remaining_ms > 0) {
-        ESP_LOGW(kTag,
-                 "Fast camera init failed (%s); retrying with stock delays (%d ms left)",
+        ESP_LOGW(kTag, "Camera capture failed (%s); retrying (%d ms left)",
                  esp_err_to_name(err), remaining_ms);
         image.reset();
-        err = camera_capture_qxga_owned_with_mode(
-            &image.image_, &tuning, remaining_ms, false);
+        err = camera_capture_qxga_owned_tuned(&image.image_, &tuning,
+                                              remaining_ms);
         if (err == ESP_OK) {
-            image.image_.timing.used_stock_fallback = true;
+            image.image_.timing.retried = true;
             image.image_.timing.total_ms = static_cast<std::uint32_t>(
                 (esp_timer_get_time() - started_us) / 1000LL);
             return ESP_OK;

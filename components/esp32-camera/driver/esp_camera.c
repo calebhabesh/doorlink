@@ -96,7 +96,6 @@ static const char *CAMERA_SENSOR_NVS_KEY = "sensor";
 static const char *CAMERA_PIXFORMAT_NVS_KEY = "pixformat";
 static camera_state_t *s_state = NULL;
 static camera_config_t s_saved_config;
-static bool s_fast_init = false;
 static bool s_defer_start = false;
 
 #if CONFIG_IDF_TARGET_ESP32S3 // LCD_CAM module of ESP32-S3 will generate xclk
@@ -204,17 +203,11 @@ static esp_err_t camera_probe(const camera_config_t *config, camera_model_t *out
         conf.mode = GPIO_MODE_OUTPUT;
         gpio_config(&conf);
 
-        if (s_fast_init) {
-            // camera_power_enable() already drove PWDN=1 and RESET=0 before rails settled.
-            gpio_set_level(config->pin_pwdn, 0);
-            vTaskDelay(pdMS_TO_TICKS(5));
-        } else {
-            // careful, logic is inverted compared to reset pin
-            gpio_set_level(config->pin_pwdn, 1);
-            vTaskDelay(10 / portTICK_PERIOD_MS);
-            gpio_set_level(config->pin_pwdn, 0);
-            vTaskDelay(10 / portTICK_PERIOD_MS);
-        }
+        // careful, logic is inverted compared to reset pin
+        gpio_set_level(config->pin_pwdn, 1);
+        vTaskDelay(10 / portTICK_PERIOD_MS);
+        gpio_set_level(config->pin_pwdn, 0);
+        vTaskDelay(10 / portTICK_PERIOD_MS);
     }
 
     if (config->pin_reset >= 0) {
@@ -225,41 +218,16 @@ static esp_err_t camera_probe(const camera_config_t *config, camera_model_t *out
         gpio_config(&conf);
 
         gpio_set_level(config->pin_reset, 0);
-        if (!s_fast_init) {
-            vTaskDelay(10 / portTICK_PERIOD_MS);
-        }
+        vTaskDelay(10 / portTICK_PERIOD_MS);
         gpio_set_level(config->pin_reset, 1);
-        vTaskDelay(s_fast_init ? pdMS_TO_TICKS(10) : (10 / portTICK_PERIOD_MS));
-    }
-
-    ESP_LOGD(TAG, "Searching for camera address");
-    if (!s_fast_init) {
         vTaskDelay(10 / portTICK_PERIOD_MS);
     }
 
+    ESP_LOGD(TAG, "Searching for camera address");
+    vTaskDelay(10 / portTICK_PERIOD_MS);
+
     int camera_model_id;
     uint8_t slv_addr = 0x0;
-
-#if CONFIG_OV5640_SUPPORT
-    if (s_fast_init) {
-        slv_addr = OV5640_SCCB_ADDR;
-        if (ESP_OK == SCCB_Probe(slv_addr)) {
-            s_state->sensor.slv_addr = slv_addr;
-            s_state->sensor.xclk_freq_hz = config->xclk_freq_hz;
-            sensor_id_t *id = &s_state->sensor.id;
-            if (esp32_camera_ov5640_detect(slv_addr, id)) {
-                ESP_LOGI(TAG, "Camera PID=0x%02x VER=0x%02x MIDL=0x%02x MIDH=0x%02x",
-                    id->PID, id->VER, id->MIDH, id->MIDL);
-                camera_sensor_info_t *info = esp_camera_sensor_get_info(id);
-                if (NULL != info) {
-                    *out_camera_model = info->model;
-                    ESP_LOGI(TAG, "Detected %s camera", info->name);
-                    esp32_camera_ov5640_init(&s_state->sensor);
-                }
-            }
-        }
-    }
-#endif
 
     /**
      * This loop probes each known sensor until a supported camera is detected
@@ -304,9 +272,7 @@ static esp_err_t camera_probe(const camera_config_t *config, camera_model_t *out
     ESP_LOGI(TAG, "Detected camera at address=0x%02x", slv_addr);
 
     ESP_LOGD(TAG, "Doing SW reset of sensor");
-    if (!s_fast_init) {
-        vTaskDelay(10 / portTICK_PERIOD_MS);
-    }
+    vTaskDelay(10 / portTICK_PERIOD_MS);
 
     return s_state->sensor.reset(&s_state->sensor);
 err :
@@ -419,16 +385,6 @@ esp_err_t esp_camera_deinit()
     }
 
     return ret;
-}
-
-void esp_camera_set_fast_init(bool enabled)
-{
-    s_fast_init = enabled;
-}
-
-bool esp_camera_is_fast_init(void)
-{
-    return s_fast_init;
 }
 
 void esp_camera_set_defer_start(bool enabled)

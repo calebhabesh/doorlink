@@ -9,8 +9,10 @@
 // rejects any image not signed with the running app's key in esp_ota_end(), and
 // the version is then re-read from the signed image itself.
 
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "gateway_api.hpp"
@@ -197,6 +199,25 @@ constexpr UpdateDecision decide_update(std::uint32_t running_version,
         return UpdateDecision::BatteryLow;
     }
     return UpdateDecision::Install;
+}
+
+/**
+ * The self-test report's detail, such as
+ * "self_test_passed:cam_1820ms:awb_0563_0400_0699" (white-balance gains in hex,
+ * 0400 = 1.0x) or "self_test_passed:cam_retry_3100ms:awb_...". The gateway must
+ * accept it or the image rolls back: FirmwareController allows 64 characters of
+ * [a-z0-9_:].
+ */
+inline const char *self_test_detail(char (&out)[64], bool retried,
+                                    std::uint32_t capture_ms, std::uint16_t red,
+                                    std::uint16_t green, std::uint16_t blue)
+{
+    std::snprintf(out, sizeof(out),
+                  "self_test_passed:cam_%s%" PRIu32 "ms:awb_%04x_%04x_%04x",
+                  retried ? "retry_" : "", capture_ms,
+                  static_cast<unsigned>(red), static_cast<unsigned>(green),
+                  static_cast<unsigned>(blue));
+    return out;
 }
 
 // ESP-IDF app image layout: a 24-byte image header, an 8-byte header for the

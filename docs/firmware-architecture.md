@@ -8,7 +8,7 @@ explicit, isolated configuration.
 ## Runtime path
 
 `app_main.cpp` selects either a diagnostic image or `DoorbellController`.
-Production mode (Firmware v9) follows this bounded session sequence:
+Production mode (Firmware v10) follows this bounded session sequence:
 
 1. `BOOTING`: `wake_stub.c` captures the RTC slow-clock tick count in
    `RTC_DATA_ATTR` (`rtc_timer_ll_get_cycle_count(0)`) on EXT0 wake, which
@@ -25,13 +25,13 @@ Production mode (Firmware v9) follows this bounded session sequence:
    remastered chime asset. One playback claim, including rapid repress
    retriggers, has a 15-second wall limit and a 1.5-second zero-progress I2S
    limit.
-3. `CAPTURING`: with RF off (`PWR-01`), enable GPIO42/U9 (`15 ms` rail settle,
-   preceded by a `20 ms` stagger—`35 ms` total—when the low-power overlap chime
+3. `CAPTURING`: with RF off (`PWR-01`), enable GPIO42/U9 (`20 ms` rail settle,
+   preceded by a `20 ms` stagger—`40 ms` total—when the low-power overlap chime
    owns `AMP_EN`),
-   initialize the OV5640 via vendored `components/esp32-camera` fast startup
-   (`esp_camera_set_fast_init(true)` + deferred `esp_camera_start()` after
-   orientation, full-readout, AEC, and gain-ceiling setup, with automatic retry
-   using stock delays if needed), capture QXGA (`2048x1536` default,
+   initialize the OV5640 via vendored `components/esp32-camera` with the
+   driver's original startup delays and a deferred `esp_camera_start()` after
+   orientation, full-readout, AEC, and gain-ceiling setup (one retry if it
+   fails), capture a frame whose white balance has settled (see below), as QXGA (`2048x1536` default,
    `frame_size_mode = 0`) or gateway-selected `xga-fast` (`1024x768` 2x2
    binned, `frame_size_mode = 1`), copy the JPEG to owned PSRAM, return the
    frame, deinitialize the driver, and disable U9 (`PWR-02`). Diagnostic SCCB
@@ -78,12 +78,12 @@ infrastructure (`docker-compose.yml`) at the repository root.
 | `controller_logic.hpp` | C++ | Hardware-free decisions the controller uses: shared-deadline retries, button debouncing, session limits, recording budgets, wake classification, and the per-state Wi-Fi/camera power flags |
 | `chime_policy.hpp` | C++ | Hardware-free Press 1 camera-overlap attenuation (`9 dB` target vs `12 dB` low-battery/brownout fallback) and telemetry flag logic |
 | `camera_tuning_logic.hpp` | C++ | Hardware-free gateway settings JSON parsing (`frameSizeMode` optional) and NVS format `1`/`2` blob encoding/decoding |
-| `CameraService` / `CapturedImage` | C++ | RAII ownership of the PSRAM JPEG, RTC/NVS tuning cache (`CAM2`), and fast-init/stock-delay retry |
+| `CameraService` / `CapturedImage` | C++ | RAII ownership of the PSRAM JPEG, RTC/NVS tuning cache (`CAM2`), and one capture retry |
 | `ConnectivityManager` | C++ | Bounded Wi-Fi/upload lifecycle, trigger telemetry forwarding, and shutdown guard |
 | `IntercomService` / `intercom_protocol` | C++ | Signed command validation, fragment assembly, URL policy, and bounded playback |
 | `AudioService` / `chime_player` | C++ / C | Deadline-bound I2S ownership, capture, playback, runtime overlap attenuation, and fail-safe teardown |
 | `PowerManager` / `wake_stub` | C++ / C | Wake classification, RTC slow-clock wake timestamping, stuck-input handling, and deep-sleep entry |
-| `camera_capture` / `components/esp32-camera` | C | Vendored OV5640 driver (`fast_init` + deferred `esp_camera_start()`), QXGA/XGA capture, and guaranteed frame/driver/power cleanup |
+| `camera_capture` / `components/esp32-camera` | C | Vendored OV5640 driver (original delays, deferred `esp_camera_start()`), QXGA/XGA capture, white-balance check, and guaranteed frame/driver/power cleanup |
 | `camera_power`, `ov5640_mode_fix`, `battery_monitor`, `wifi_bringup` | C | Auditable hardware sequencing, fast 8-sample ADC read, pre-start static IP + RTC AP cache Wi-Fi bringup, and diagnostics |
 
 There is no inheritance hierarchy, exception path, or RTTI dependency.
@@ -204,7 +204,8 @@ old phy_init offset does not matter.
      Wi-Fi.
   2. With camera power off, join Wi-Fi and require the gateway to acknowledge an
      `installed` report (carrying `detail` such as
-     `self_test_passed:cam_fast_<ms>ms` or `self_test_passed:cam_fallback_<ms>ms`),
+     `self_test_passed:cam_1820ms:awb_0563_0400_0699`: capture time and the
+     red, green, and blue white-balance gains in hex, `0400` = 1.0x),
      then mark the image valid. On failure or `CONFIG_SMART_DOORBELL_OTA_TEST_FAIL_SELF_TEST`,
      it marks the image invalid and reboots into the previous one.
   With `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`, a deep-sleep wake
@@ -293,6 +294,17 @@ ntfy alert per charge when a reading falls below 3.60 V. The firmware still has
 no low-battery cutoff, and charger state and thermistor temperature are not
 reported.
 
+**White balance.** The camera is powered off between photos, so its automatic
+white balance starts from nothing on every press, and a photo taken before it
+settles is green. Versions 8 and 9 cut the driver's startup delays from about
+700 ms to 110 ms and took green photos; version 10 restores them. As a guard,
+`camera_white_balance.h` compares the sensor's live gains (`0x3400`-`0x3405`)
+before and after each frame and gives up at most three frames (about 224 ms
+each) until a correction is applied and steady, then keeps the photo either way.
+`telemetryFlags` bit 6 (`0x40`) means it waited for another frame, and bit 7
+(`0x80`) that white balance had still not settled. Shortening the startup delays
+again needs a check of photo colour, not only of a valid JPEG.
+
 The current production flow supersedes the USB-validated trigger-first order:
 the first frame (QXGA default, or optional gateway-selected `xga-fast`) is
 captured before Wi-Fi starts, then its owned JPEG is uploaded before the
@@ -303,7 +315,7 @@ permanently suppressed. Repress local acknowledgements remain opportunistic and
 are never queued behind microphone or homeowner audio. EXT0 is re-armed only
 after session close, cleanup, and the existing button-release guard.
 
-**Firmware v9 validation status:** Version 9 is version 8's firmware under a new
+**Firmware v10 validation status:** Version 9 is version 8's firmware under a new
 number. Version 8 was installed over the air on 2026-12-16 and rolled back to
 version 7 because the gateway rejected its self-test report, and a doorbell
 never reinstalls a version it rolled back. The software behavior is covered by
@@ -311,13 +323,14 @@ the firmware host tests (`./scripts/test-firmware-guards.sh`), gateway tests
 (`./mvnw -B test`, including `PhotoDenoiser` bit-identical parallelization and
 `/trigger` fast-path telemetry), and ESP-IDF v6.0.1 production build/release
 verification. Version 9 installed over the air on the door-mounted board on
-2026-12-16 and passed its self-test (`cam_fast`, 1,187 ms).
+2026-12-16 and passed its self-test (`cam_fast`, 1,187 ms), but its photo was
+green (see White balance above), so its camera timings are not valid targets.
 
 Its first press, on battery at 4.04 V, measured `bootToAppMs` 44,
 `batteryReadMs` 2, `cameraInitMs` 153, `cameraCaptureMs` 1,201,
 `wifiConnectMs` 190 (cached reconnect, `WPA2_PSK`), and `pressToTriggerMs`
 1,455, with `-9 dB` overlap and no brownout, low-battery, or camera-fallback
-flag. That is one press, not a distribution. Typical latency, how often the
-stock-delay camera fallback runs, `-9 dB` stability at lower battery voltage,
+flag. That is one press, not a distribution. Version 10's photo colour and timings,
+typical latency, `-9 dB` stability at lower battery voltage,
 and measured hallway chime loudness are still **pending measurement**. Version
 7 recorded no timings, so there is no measured before-and-after comparison.

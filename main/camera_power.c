@@ -24,7 +24,7 @@ static atomic_bool s_camera_power_enabled = false;
  * allows the downstream 2.8 V and 1.5 V LDO outputs to settle before the
  * camera driver releases RESET/PWDN or starts XCLK.
  */
-#define CAMERA_RAIL_SETTLE_MS 15
+#define CAMERA_RAIL_SETTLE_MS 20
 #define CAMERA_OFF_SETTLE_MS  5
 
 static const gpio_num_t s_camera_input_pins[] = {

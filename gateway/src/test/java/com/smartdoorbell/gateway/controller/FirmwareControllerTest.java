@@ -137,13 +137,15 @@ class FirmwareControllerTest {
                 "verify_failed");
     }
 
-    /** The formats confirm_or_roll_back() in main/services/ota_service.cpp sends. */
+    /** What self_test_detail() in main/ota_logic.hpp sends, and sent in versions 7 to 9. */
     @ParameterizedTest
     @ValueSource(strings = {
             "self_test_passed",
             "self_test_passed:cam_fast_812ms",
             "self_test_passed:cam_fallback_3950ms",
-            "self_test_passed:cam_fallback_4294967295ms"
+            "self_test_passed:cam_fallback_4294967295ms",
+            "self_test_passed:cam_1820ms:awb_0563_0400_0699",
+            "self_test_passed:cam_retry_4294967295ms:awb_ffff_ffff_ffff"
     })
     void selfTestReportsAreAcknowledgedSoTheImageIsKept(String detail) throws Exception {
         mockMvc.perform(post("/api/firmware/report")

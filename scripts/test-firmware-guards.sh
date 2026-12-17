@@ -33,3 +33,6 @@ run_test camera_tuning_logic_test \
 
 run_test chime_policy_test \
   "$repo_dir/tests/firmware/chime_policy_test.cpp"
+
+run_test camera_white_balance_test \
+  "$repo_dir/tests/firmware/camera_white_balance_test.cpp"

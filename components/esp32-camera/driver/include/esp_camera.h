@@ -216,18 +216,6 @@ camera_fb_t* esp_camera_fb_get(void);
 camera_fb_t* esp_camera_fb_get_timeout(uint32_t timeout_ms);
 
 /**
- * @brief Enable or disable fast OV5640 probe/reset delays at runtime.
- *
- * @param enabled True for shortened startup delays, false for stock delays
- */
-void esp_camera_set_fast_init(bool enabled);
-
-/**
- * @brief Check whether fast camera initialization is enabled.
- */
-bool esp_camera_is_fast_init(void);
-
-/**
  * @brief Defer cam_start() inside esp_camera_init() until esp_camera_start().
  *
  * @param enabled True to defer DMA/VSYNC capture start until esp_camera_start()

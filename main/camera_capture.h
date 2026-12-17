@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "camera_tuning.h"
+#include "camera_white_balance.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -15,8 +16,11 @@ typedef struct {
     uint32_t power_ms;
     uint32_t init_ms;
     uint32_t total_ms;
-    bool used_stock_fallback;
+    bool retried;             /* the first attempt failed */
     bool binned_xga;
+    uint8_t awb_extra_frames; /* frames given up while white balance settled */
+    bool awb_settled;
+    camera_awb_gains_t awb;   /* gains read with the kept frame */
 } camera_capture_timing_t;
 
 typedef struct {
@@ -44,10 +48,6 @@ esp_err_t camera_capture_qxga_owned_timeout(camera_owned_jpeg_t *result, int tim
 esp_err_t camera_capture_qxga_owned_tuned(camera_owned_jpeg_t *result,
                                           const camera_tuning_t *tuning,
                                           int timeout_ms);
-esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
-                                              const camera_tuning_t *tuning,
-                                              int timeout_ms,
-                                              bool use_fast_init);
 void camera_capture_release(camera_owned_jpeg_t *result);
 
 #ifdef __cplusplus

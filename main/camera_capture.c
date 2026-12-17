@@ -63,6 +63,22 @@ static bool read_aec_state(sensor_t *sensor, uint16_t *exposure_lines,
     return true;
 }
 
+/* Live white-balance gains. All zero if any register could not be read. */
+static camera_awb_gains_t read_awb_gains(sensor_t *sensor)
+{
+    uint16_t gains[3] = {0};
+    for (int i = 0; i < 3; ++i) {
+        const int high = sensor->get_reg(sensor, 0x3400 + 2 * i, 0xff);
+        const int low = sensor->get_reg(sensor, 0x3401 + 2 * i, 0xff);
+        if (high < 0 || low < 0) {
+            return (camera_awb_gains_t) {0};
+        }
+        gains[i] = (uint16_t)(((high & 0x0f) << 8) | low);
+    }
+    return (camera_awb_gains_t) {
+        .red = gains[0], .green = gains[1], .blue = gains[2]};
+}
+
 #if CONFIG_LOG_DEFAULT_LEVEL >= ESP_LOG_DEBUG
 static void log_sensor_diag(sensor_t *sensor, const char *stage, unsigned frame_idx, int64_t capture_started_us)
 {
@@ -178,14 +194,6 @@ esp_err_t camera_capture_qxga_owned_tuned(camera_owned_jpeg_t *result,
                                           const camera_tuning_t *tuning_in,
                                           int timeout_ms)
 {
-    return camera_capture_qxga_owned_with_mode(result, tuning_in, timeout_ms, false);
-}
-
-esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
-                                              const camera_tuning_t *tuning_in,
-                                              int timeout_ms,
-                                              bool use_fast_init)
-{
     if (!result || timeout_ms <= 0) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -197,9 +205,9 @@ esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
     const uint16_t expected_width = binned_xga ? 1024U : 2048U;
     const uint16_t expected_height = binned_xga ? 768U : 1536U;
     ESP_LOGI(TAG,
-             "Camera profile %u (%s, fast_init=%d): gain_ceiling=0x%03x (%.2fx) max_exposure=%u lines jpeg_quality=%u",
+             "Camera profile %u (%s): gain_ceiling=0x%03x (%.2fx) max_exposure=%u lines jpeg_quality=%u",
              (unsigned)tuning.profile, binned_xga ? "XGA" : "QXGA",
-             use_fast_init ? 1 : 0, (unsigned)tuning.gain_ceiling,
+             (unsigned)tuning.gain_ceiling,
              (double)tuning.gain_ceiling / 16.0,
              (unsigned)tuning.max_exposure_lines, (unsigned)tuning.jpeg_quality);
 
@@ -245,7 +253,6 @@ esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
         .grab_mode = CAMERA_GRAB_LATEST,
     };
 
-    esp_camera_set_fast_init(use_fast_init);
     esp_camera_set_defer_start(true);
     err = esp_camera_init(&config);
     if (err != ESP_OK) {
@@ -315,6 +322,10 @@ esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
     log_sensor_diag(sensor, "POST_INIT", 0, capture_started_us);
 #endif
 
+    camera_awb_gains_t awb_previous = read_awb_gains(sensor);
+    camera_awb_gains_t awb_current = {0};
+    uint32_t awb_extra_frames = 0;
+
     err = esp_camera_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Camera start failed: %s", esp_err_to_name(err));
@@ -343,24 +354,37 @@ esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
              (unsigned)tuning.gain_ceiling);
 
     stage_started_us = esp_timer_get_time();
-    uint32_t rem_ms = remaining_timeout_ms(capture_deadline_us);
-    if (rem_ms == 0) {
-        ESP_LOGE(TAG, "Capture deadline expired before final %s frame",
-                 binned_xga ? "XGA" : "QXGA");
-        err = ESP_ERR_TIMEOUT;
-        goto cleanup;
-    }
-    frame = esp_camera_fb_get_timeout(rem_ms);
-    if (!jpeg_has_markers(frame) || frame->width != expected_width ||
-        frame->height != expected_height) {
-        ESP_LOGE(TAG, "%s capture failed or returned invalid JPEG (got %ux%u)",
-                 binned_xga ? "XGA" : "QXGA",
-                 frame ? (unsigned)frame->width : 0U,
-                 frame ? (unsigned)frame->height : 0U);
-        err = (!frame && capture_deadline_expired(capture_deadline_us))
-                  ? ESP_ERR_TIMEOUT
-                  : ESP_FAIL;
-        goto cleanup;
+    for (;;) {
+        uint32_t rem_ms = remaining_timeout_ms(capture_deadline_us);
+        if (rem_ms == 0) {
+            ESP_LOGE(TAG, "Capture deadline expired before final %s frame",
+                     binned_xga ? "XGA" : "QXGA");
+            err = ESP_ERR_TIMEOUT;
+            goto cleanup;
+        }
+        frame = esp_camera_fb_get_timeout(rem_ms);
+        if (!jpeg_has_markers(frame) || frame->width != expected_width ||
+            frame->height != expected_height) {
+            ESP_LOGE(TAG, "%s capture failed or returned invalid JPEG (got %ux%u)",
+                     binned_xga ? "XGA" : "QXGA",
+                     frame ? (unsigned)frame->width : 0U,
+                     frame ? (unsigned)frame->height : 0U);
+            err = (!frame && capture_deadline_expired(capture_deadline_us))
+                      ? ESP_ERR_TIMEOUT
+                      : ESP_FAIL;
+            goto cleanup;
+        }
+
+        /* A frame taken before white balance settles is green. */
+        awb_current = read_awb_gains(sensor);
+        if (!camera_awb_should_wait(&awb_previous, &awb_current, awb_extra_frames,
+                                    remaining_timeout_ms(capture_deadline_us))) {
+            break;
+        }
+        esp_camera_fb_return(frame);
+        frame = NULL;
+        awb_previous = awb_current;
+        ++awb_extra_frames;
     }
 
     /*
@@ -399,8 +423,11 @@ esp_err_t camera_capture_qxga_owned_with_mode(camera_owned_jpeg_t *result,
         .power_ms = power_ms,
         .init_ms = init_ms,
         .total_ms = 0,
-        .used_stock_fallback = false,
+        .retried = false,
         .binned_xga = binned_xga,
+        .awb_extra_frames = (uint8_t)awb_extra_frames,
+        .awb_settled = camera_awb_settled(&awb_previous, &awb_current),
+        .awb = awb_current,
     };
     if (photo_sensor_values_valid) {
         ESP_LOGI(TAG,
@@ -435,7 +462,6 @@ cleanup:
         }
     }
     esp_camera_set_defer_start(false);
-    esp_camera_set_fast_init(false);
     esp_err_t power_err = camera_power_disable();
     if (err == ESP_OK && power_err != ESP_OK) {
         err = power_err;

@@ -11,7 +11,6 @@
 #include <string.h>
 #include "sccb.h"
 #include "xclk.h"
-#include "esp_camera.h"
 #include "ov5640.h"
 #include "ov5640_regs.h"
 #include "ov5640_settings.h"
@@ -146,15 +145,9 @@ static int set_reg_bits(uint8_t slv_addr, uint16_t reg, uint8_t offset, uint8_t 
 static int write_regs(uint8_t slv_addr, const uint16_t (*regs)[2])
 {
     int i = 0, ret = 0;
-    const bool fast_init = esp_camera_is_fast_init();
     while (!ret && regs[i][0] != REGLIST_TAIL) {
         if (regs[i][0] == REG_DLY) {
-            if (fast_init) {
-                const uint16_t delay_ms = (regs[i][1] >= 100) ? 50 : 5;
-                vTaskDelay(pdMS_TO_TICKS(delay_ms));
-            } else {
-                vTaskDelay(regs[i][1] / portTICK_PERIOD_MS);
-            }
+            vTaskDelay(regs[i][1] / portTICK_PERIOD_MS);
         } else {
             ret = write_reg(slv_addr, regs[i][0], regs[i][1]);
         }
@@ -256,11 +249,8 @@ static int set_ae_level(sensor_t *sensor, int level);
 
 static int reset(sensor_t *sensor)
 {
-    const bool fast_init = esp_camera_is_fast_init();
     //dump_regs(sensor);
-    if (!fast_init) {
-        vTaskDelay(100 / portTICK_PERIOD_MS);
-    }
+    vTaskDelay(100 / portTICK_PERIOD_MS);
     int ret = 0;
     // Software Reset: clear all registers and reset them to their default values
     ret = write_reg(sensor->slv_addr, SYSTEM_CTROL0, 0x82);
@@ -268,11 +258,11 @@ static int reset(sensor_t *sensor)
         ESP_LOGE(TAG, "Software Reset FAILED!");
         return ret;
     }
-    vTaskDelay(fast_init ? pdMS_TO_TICKS(10) : (100 / portTICK_PERIOD_MS));
+    vTaskDelay(100 / portTICK_PERIOD_MS);
     ret = write_regs(sensor->slv_addr, sensor_default_regs);
     if (ret == 0) {
         ESP_LOGD(TAG, "Camera defaults loaded");
-        vTaskDelay(fast_init ? pdMS_TO_TICKS(10) : (100 / portTICK_PERIOD_MS));
+        vTaskDelay(100 / portTICK_PERIOD_MS);
         //write_regs(sensor->slv_addr, sensor_regs_awb0);
         //write_regs(sensor->slv_addr, sensor_regs_gamma1);
     }

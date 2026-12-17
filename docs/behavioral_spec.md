@@ -1,6 +1,6 @@
 # Smart Doorbell Production Interaction Contract
 
-This is the locked production behavior for Firmware v9 on the Rev C door-mounted
+This is the locked production behavior for Firmware v10 on the Rev C door-mounted
 device. It defines product behavior; hardware-dependent timing, door-mounted
 latency, and hallway chime loudness still require measurement and validation on
 the assembled door-mounted board after OTA installation.
@@ -55,10 +55,10 @@ ineligible for a delayed chime.
    brownout latch is active; otherwise 12 dB).
 3. Keep RF quiesced and start the initial snapshot (QXGA 2048x1536 by default,
    or 1024x768 2x2 hardware-binned XGA when the gateway selects `xga-fast`)
-   without waiting for the camera-safe chime to finish, using fast OV5640
-   startup with automatic stock-delay retry fallback if needed. Capture the
-   first complete frame; do not spend several frame periods on unrequested
-   convergence discards.
+   without waiting for the camera-safe chime to finish, using the
+   OV5640 driver's original startup delays. Keep the first complete frame whose
+   white balance has settled, giving up at most three frames for it; do not
+   spend frame periods on fixed convergence discards.
 4. Return the camera frame, disable U9, connect Wi-Fi (using pre-start static IP
    and the RTC BSSID/channel cache with normal-scan fallback), and send the
    authenticated gateway trigger (including optional per-stage telemetry).
@@ -208,9 +208,9 @@ Legacy event rows remain readable during rollout; rows with the historical
 | Production speaker attenuation (repress / PTT) | 6 dB |
 | Speaker fade-in/fade-out | 15 ms |
 | Camera-overlap chime | Full remastered waveform (~1.79 s) at 9 dB target attenuation (12 dB if < 3,750 mV or brownout latched) |
-| Camera rail settle / overlap stagger | 15 ms settle / 20 ms overlap stagger (15 ms ramp + 5 ms guard) |
+| Camera rail settle / overlap stagger | 20 ms settle / 20 ms overlap stagger (15 ms ramp + 5 ms guard) |
 | Initial snapshot resolution | QXGA (2048x1536) default; optional `xga-fast` (1024x768 2x2 binned) |
-| Discarded first-snapshot convergence frames | 0 |
+| Discarded first-snapshot convergence frames | 0 fixed; up to 3 while white balance settles |
 | Repress edge-request timeout | 750 ms, no waiting queue |
 | Whole-home chime cooldown | 1,500 ms, leading edge, no queue |
 | Session idle limit | 60,000 ms |
