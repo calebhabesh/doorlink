@@ -330,7 +330,25 @@ Its first press, on battery at 4.04 V, measured `bootToAppMs` 44,
 `batteryReadMs` 2, `cameraInitMs` 153, `cameraCaptureMs` 1,201,
 `wifiConnectMs` 190 (cached reconnect, `WPA2_PSK`), and `pressToTriggerMs`
 1,455, with `-9 dB` overlap and no brownout, low-battery, or camera-fallback
-flag. That is one press, not a distribution. Version 10's photo colour and timings,
-typical latency, `-9 dB` stability at lower battery voltage,
-and measured hallway chime loudness are still **pending measurement**. Version
-7 recorded no timings, so there is no measured before-and-after comparison.
+flag.
+
+Version 10 installed over the air the same evening and passed its self-test
+(2,198 ms, white-balance gains `0541/0400/0701`). Its first three presses, on
+battery at 4.04 V, took photos with normal colour:
+
+| Measurement | Press 1 | Press 2 | Press 3 |
+| --- | --- | --- | --- |
+| Camera profile | sharp | sharp | balanced |
+| `cameraInitMs` | 743 | 743 | 743 |
+| `cameraCaptureMs` | 2,203 | 2,202 | 2,196 |
+| `wifiConnectMs` | 71 | 153 | 2,250 |
+| `pressToTriggerMs` | 2,337 | 2,418 | 4,509 |
+| `telemetryFlags` | `0x42` | `0x42` | `0x44` |
+
+Every press gave up at least one frame while white balance settled (`0x40`).
+Press 3 missed the cached Wi-Fi reconnect (`0x04`) and fell back to a normal
+scan, which added about 2 s. Three presses are not a distribution: typical
+latency, how often the cached reconnect misses, `-9 dB` stability at lower
+battery voltage, and measured hallway chime loudness are still **pending
+measurement**. Version 7 recorded no timings, so there is no measured
+before-and-after comparison.
