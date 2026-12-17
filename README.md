@@ -13,7 +13,7 @@ Visitors can also leave a voice message, and the household can answer with a sto
 <p align="center">
   <img src="docs/media/finished-enclosure.jpg" alt="Assembled Doorlink Prototype Mounted on a Wall" width="420">
   <br>
-  <em>See the <a href="#finished-doorbell-enclosure">labeled enclosure</a>.</em>
+  <em>See the <a href="#finished-doorbell-enclosure">labelled enclosure</a>.</em>
 </p>
 
 ## Demo
@@ -150,7 +150,7 @@ All three revisions were assembled by JLCPCB and tested before settling on Rev C
 
 <a id="finished-doorbell-enclosure"></a>
 
-| Copper Layers (F.Cu and B.Cu) | Rev C Before ESP32 and Mic Soldering | Front Lid Marked Out | Finished Doorbell Enclosure |
+| Copper Layers (F.Cu and B.Cu) | Rev C Before ESP32 and Mic Soldering | Front Lid Marked Out | Finished Doorbell Enclosure (Labelled) |
 | :---: | :---: | :---: | :---: |
 | <a href="docs/media/pcb-copper-layers.png"><img src="docs/media/pcb-copper-layers.png" alt="PCB Copper Layers (F.Cu and B.Cu)" width="416"></a> | <a href="docs/media/rev-c-before-esp32-microphone.jpg"><img src="docs/media/rev-c-before-esp32-microphone.jpg" alt="Rev C Board Before ESP32 and Microphone Soldering" width="525"></a> | <a href="docs/media/front-lid-marked-out.jpg"><img src="docs/media/front-lid-marked-out.jpg" alt="Front ABS lid covered in masking tape with hand-drawn camera, PIR, button, LED, and speaker cutout positions" width="476"></a> | <a href="docs/media/finished-enclosure-labeled.jpg"><img src="docs/media/finished-enclosure-labeled.jpg" alt="Mounted doorbell with labels for the camera, motion sensor, status light, doorbell button, speaker grille, charge light, ABS enclosure, hidden left-side microphone port, and hidden underside USB-C port" width="873"></a> |
 
