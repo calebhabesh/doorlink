@@ -105,4 +105,15 @@ class CameraTuningServiceTest {
         assertEquals("xga-fast", offered.name());
         assertEquals(1, offered.frameSizeMode());
     }
+
+    @Test
+    void balancedSmallDiffersFromBalancedOnlyInCompression() {
+        assertTrue(service.select("balanced-small").isPresent());
+
+        CameraProfile balanced = CameraProfile.byName("balanced").orElseThrow();
+        assertEquals(new CameraProfile(6, "balanced-small", balanced.gainCeilingX16(),
+                        balanced.maxExposureLines(), CameraProfile.BASELINE.jpegQuality(),
+                        balanced.frameSizeMode()),
+                service.offerForNextVisit());
+    }
 }

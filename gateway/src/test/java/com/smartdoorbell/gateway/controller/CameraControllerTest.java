@@ -81,7 +81,7 @@ class CameraControllerTest {
                         .content("{\"profile\":\"xga-fast\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.selection").value("xga-fast"))
-                .andExpect(jsonPath("$.profiles.length()").value(6));
+                .andExpect(jsonPath("$.profiles.length()").value(CameraProfile.ALL.size()));
     }
 
     @Test
@@ -96,7 +96,7 @@ class CameraControllerTest {
                         .content("{\"profile\":\"rotate\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.selection").value("rotate"))
-                .andExpect(jsonPath("$.profiles.length()").value(6));
+                .andExpect(jsonPath("$.profiles.length()").value(CameraProfile.ALL.size()));
     }
 
     @Test

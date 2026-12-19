@@ -38,9 +38,11 @@ public record CameraProfile(int number, String name, int gainCeilingX16,
             new CameraProfile(2, "fast", 0x60, 438, 10),
             new CameraProfile(3, "sharp", 0x80, 292, 10),
             new CameraProfile(4, "fast-hq", 0x60, 438, 8),
-            new CameraProfile(5, "xga-fast", 0x60, 316, 10, 1));
+            new CameraProfile(5, "xga-fast", 0x60, 316, 10, 1),
+            // Balanced with the baseline's compression, for a faster upload.
+            new CameraProfile(6, "balanced-small", 0x40, 584, 12));
 
-    /** The profiles "rotate" cycles through, one per visit (excludes xga-fast). */
+    /** The profiles "rotate" cycles through, one per visit (1 to 4 only). */
     public static final List<CameraProfile> ROTATION = ALL.subList(1, 5);
 
     public static Optional<CameraProfile> byName(String name) {

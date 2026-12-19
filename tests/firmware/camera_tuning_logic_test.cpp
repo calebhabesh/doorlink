@@ -57,6 +57,7 @@ void test_gateway_profiles_are_valid()
     expect(valid(tuning(3, 0x80, 292, 10)), "sharp is valid");
     expect(valid(tuning(4, 0x60, 438, 8)), "fast-hq is valid");
     expect(valid(tuning(5, 0x60, 316, 10, 1)), "xga-fast is valid");
+    expect(valid(tuning(6, 0x40, 584, 12)), "balanced-small is valid");
 }
 
 void test_range_checks()
