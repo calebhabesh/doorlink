@@ -411,4 +411,16 @@ its resend wait in steps of twice that interval, so on this link the wait stayed
 near 1.0 to 1.5 s, although 99% of the 703 round trips recorded that day took
 under 0.3 s. Modelled on those round trips, the median wait falls from 1.25 to
 0.50 s, with needless resends on 0.04% of them. It does not prevent the losses.
-Its effect on the device is **pending measurement**.
+
+A sixth version 13 press, the one that installed version 14, managed 13.2 KB/s.
+Version 14 passed its self-test on 2026-12-19 (2,196 ms, gains
+`051a/0400/0720`). Its first press, made from inside the apartment, managed
+8.7 KB/s: 238 KB took 27.2 s, close to the 30 s upload limit. The next four,
+made standing in front of the doorbell, uploaded 141 to 142 KB each at 173.7,
+64.0, 146.2, and 21.1 KB/s. Later in an upload most resends came within 0.6 s,
+but two waits lasted 1.1 and 2.0 s. The shorter wait needs several clean replies
+to take hold, so a loss at the start still waits about 1.4 s, doubling if the
+resend is lost too. Alerts were not delayed: all five left 2.4 s after the press.
+These presses are too few, and their conditions too different, to show that
+either change made uploads faster. Why some uploads lose packets is still
+unknown: background noise on the channel was similar after fast and slow ones.
