@@ -70,7 +70,7 @@ See [over-the-air updates](docs/firmware-architecture.md#over-the-air-updates) f
 - **Result:** across the 42 measurable photos on the Pi, the median stripe strength fell from 2.75 to 0.23, a median of 7.5% left. The worst photo kept 50%.
 - **About the metric:** stripe strength measures brightness offsets that repeat down each column, so dark vertical edges and text in the scene count too. The after figures overstate what is left.
 - **Limits:** very wide bands are only partly removed, dark areas can look slightly smooth, and motion blur is untouched.
-- **Speed:** about a minute per photo on the Pi 4, in the background.
+- **Speed:** about 25 seconds per photo on the Pi 4, in the background.
 
 ### Shorter Exposure
 
