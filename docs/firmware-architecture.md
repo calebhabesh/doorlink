@@ -387,3 +387,13 @@ stronger unit after the update restart, and its first press reconnected to that
 unit in 101 ms (-62 dBm, no failed attempts) and triggered in 2,365 ms. One
 press does not show that the misses are gone, and what a full scan costs after
 one is still **pending measurement**.
+
+Version 13 raises the TCP send buffer from 5,760 to 23,040 bytes
+(`CONFIG_LWIP_TCP_SND_BUF_DEFAULT`), from 4 full packets in flight to 16. In an
+upload recorded at the Pi on 2026-12-19, a 346 KB photo took 12.6 s and never
+had more than 5,760 bytes unacknowledged. After one lost packet, the three
+behind it reached the Pi as two, so it sent two duplicate acknowledgements. lwIP
+resends early only after three, so that upload stalled for 2.5 s. The larger
+buffer does nothing about interference on the Wi-Fi channel. Its effect on
+upload speed and its internal memory use on the device are **pending
+measurement**.

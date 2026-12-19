@@ -19,3 +19,7 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # Skip formatting INFO logs on unplugged USB console while retaining WARN/ERROR.
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 CONFIG_LOG_DEFAULT_LEVEL=2
+
+# Let 16 segments be in flight during the photo upload. The default of 4 is too
+# few for a lost packet to trigger a fast resend, so it costs a 1.5 s timeout.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=23040
