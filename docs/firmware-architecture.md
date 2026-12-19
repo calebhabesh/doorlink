@@ -394,6 +394,21 @@ upload recorded at the Pi on 2026-12-19, a 346 KB photo took 12.6 s and never
 had more than 5,760 bytes unacknowledged. After one lost packet, the three
 behind it reached the Pi as two, so it sent two duplicate acknowledgements. lwIP
 resends early only after three, so that upload stalled for 2.5 s. The larger
-buffer does nothing about interference on the Wi-Fi channel. Its effect on
-upload speed and its internal memory use on the device are **pending
-measurement**.
+buffer does nothing about interference on the Wi-Fi channel. Its internal memory
+use on the device is **pending measurement**.
+
+Version 13 installed over the air on 2026-12-19 and passed its self-test
+(2,190 ms, gains `0541/0400/0728`). Its five presses that afternoon uploaded 141
+to 148 KB each at 126.5, 29.7, 60.0, 18.8, and 180.3 KB/s. Two version 12 presses
+the same afternoon managed 27.6 and 34.4 KB/s. That does not show the buffer
+helped: the fastest press never had more than 5,760 bytes in flight. Of the 16.7 s
+those five uploads took, 7.7 s went on waiting to resend lost packets. The access
+point marked 52 to 95% of the doorbell's packets as retries and never showed it
+in power-saving mode.
+
+Version 14 lowers `CONFIG_LWIP_TCP_TMR_INTERVAL` from 250 to 100 ms. lwIP counts
+its resend wait in steps of twice that interval, so on this link the wait stayed
+near 1.0 to 1.5 s, although 99% of the 703 round trips recorded that day took
+under 0.3 s. Modelled on those round trips, the median wait falls from 1.25 to
+0.50 s, with needless resends on 0.04% of them. It does not prevent the losses.
+Its effect on the device is **pending measurement**.
