@@ -32,7 +32,7 @@ Each part ends with step timings from the gateway logs.
 The assembled Rev C board is mounted at my door on battery power and in daily use. It is a working prototype, not a qualified outdoor product.
 
 - **Each press:** the board wakes from deep sleep, captures a QXGA image, uploads it over Wi-Fi, updates the dashboard, sends notifications, and goes back to deep sleep.
-- **Photo delivery:** the gateway stored a photo for all 35 visitor presses from 2026-09-14 to 2026-10-27, excluding the demo recording on 2026-10-24.
+- **Photo delivery:** the gateway stored a photo for all 50 visitor presses from 2026-09-14 to 2026-11-29, excluding the demo recording on 2026-10-24.
 - **Speed:** a median of 2.9 s from the press alert reaching the gateway to the photo being stored.
 - **Audio:** the microphone, speaker, and stored voice-reply path have been exercised on hardware.
 
